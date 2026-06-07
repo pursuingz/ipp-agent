@@ -18,11 +18,6 @@ from telecom_agent.agent.tools import TOOLS, run_tool, _fetch_ddls_parallel, _dd
 
 load_dotenv(ENV_PATH)
 
-_ZHIYUAN_BASE_URL_ENV  = "ZHIYUAN_BASE_URL"
-_ZHIYUAN_API_KEY_ENV   = "ZHIYUAN_API_KEY"
-_ZHIYUAN_DEFAULT_BASE  = "https://models.sjtu.edu.cn/api/v1"
-_ZHIYUAN_DEFAULT_MODEL = "deepseek-chat"
-
 
 def _prefetch_ddls_background() -> None:
     """在独立子进程中静默预热 DDL 缓存，不阻塞主进程，不向终端输出任何内容。
@@ -125,10 +120,11 @@ _UPDATE_AVAILABLE: dict = {}
 
 
 def load_agent_config() -> dict:
-    """加载 Agent LLM 配置，优先级：agent_config.json > 致远一号环境变量 > 空配置。
+    """加载 Agent LLM 配置，优先级：agent_config.json > OPENAI 环境变量 > DEEPSEEK 环境变量 > 空配置。
 
     agent_config.json 是用户在 web UI / setup 中显式配置的，最高优先级。
-    ZHIYUAN_API_KEY 仅作为没有显式配置时的 fallback，避免环境变量永久劫持配置。
+    OPENAI_API_KEY / DEEPSEEK_API_KEY 仅作为没有显式配置时的 fallback，
+    避免环境变量永久劫持配置。
     """
     # 1. 优先：用户显式配置（web UI / setup_wizard 写入）
     if AGENT_CONFIG_PATH.exists():
@@ -140,15 +136,13 @@ def load_agent_config() -> dict:
                 return cfg
         except (json.JSONDecodeError, OSError):
             pass
-    # 2. fallback：致远一号 / DeepSeek 环境变量
-    zhiyuan_base = os.environ.get(_ZHIYUAN_BASE_URL_ENV, "").strip()
-    zhiyuan_key  = os.environ.get(_ZHIYUAN_API_KEY_ENV, "").strip()
-    if zhiyuan_key:
+    # 2. fallback：OpenAI 兼容 / DeepSeek 环境变量
+    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if openai_key:
         return {
-            "base_url": zhiyuan_base or _ZHIYUAN_DEFAULT_BASE,
-            "api_key":  zhiyuan_key,
-            "model":    _ZHIYUAN_DEFAULT_MODEL,
-            "_source":  "zhiyuan_env",
+            "base_url": os.environ.get("OPENAI_BASE_URL", "").strip(),
+            "api_key":  openai_key,
+            "model":    os.environ.get("OPENAI_MODEL", "gpt-4o").strip(),
         }
     deepseek_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
     if deepseek_key:
@@ -193,9 +187,9 @@ def setup_agent_config() -> dict:
     print("\n=== SJTU DDL Agent 首次配置 ===")
     print("请填写用于驱动 Agent 的大模型 API 信息")
     print("推荐选项：")
-    print("  1) 交大致远一号：https://models.sjtu.edu.cn/api/v1（免费）")
+    print("  1) OpenAI 官方：https://api.openai.com/v1")
     print("  2) DeepSeek 官方：https://api.deepseek.com（更快更稳定）")
-    print("  3) 其他 OpenAI 兼容接口（OpenAI、学校超算集群等）")
+    print("  3) 其他 OpenAI 兼容接口")
     print("\n直接粘贴 API Key 即可自动识别（Base URL 自动匹配）。")
     print("输入 quit / skip 可跳过配置直接进入 Agent（功能受限）\n")
 
