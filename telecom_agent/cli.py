@@ -6,11 +6,11 @@ import runpy
 import sys
 from pathlib import Path
 
-from sjtu_agent import __version__
-from sjtu_agent.paths import describe_runtime_paths
-from sjtu_agent.scheduler import available_service_names, current_platform_name, install_daemons
-from sjtu_agent.setup_wizard import register_setup_parser
-from sjtu_agent.terminal_ui import print_json
+from telecom_agent import __version__
+from telecom_agent.paths import describe_runtime_paths
+from telecom_agent.scheduler import available_service_names, current_platform_name, install_daemons
+from telecom_agent.setup_wizard import register_setup_parser
+from telecom_agent.terminal_ui import print_json
 
 
 def _resolve_script_path(script_name: str) -> Path:
@@ -74,7 +74,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
     """拉取最新代码并重装包，可选更新 Playwright Chromium。"""
     import subprocess
     import shutil
-    from sjtu_agent.paths import PROJECT_ROOT
+    from telecom_agent.paths import PROJECT_ROOT
 
     pip = Path(sys.executable).parent / "pip"
     if not pip.exists():
@@ -212,7 +212,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
             import site as _site
             sp_dirs = _site.getsitepackages()
             if sp_dirs:
-                pth_path = Path(sp_dirs[0]) / "sjtu_agent_editable_path.pth"
+                pth_path = Path(sp_dirs[0]) / "telecom_agent_editable_path.pth"
                 pth_path.write_text(str(PROJECT_ROOT) + "\n", encoding="utf-8")
                 print(f"已刷新 .pth 文件：{pth_path}")
         except Exception as _e:
@@ -221,7 +221,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
     # ── 6. 打印新版本 ────────────────────────────────────────────────────
     try:
         import importlib
-        import sjtu_agent as _pkg
+        import telecom_agent as _pkg
         importlib.reload(_pkg)
         new_version = _pkg.__version__
     except Exception:
@@ -309,7 +309,7 @@ def _parse_kv_items(items: list[str] | None) -> dict[str, str]:
 
 
 def _cmd_add_mcp_server(args: argparse.Namespace) -> int:
-    from sjtu_agent.agent.tools import tool_add_mcp_server
+    from telecom_agent.agent.tools import tool_add_mcp_server
 
     try:
         env = _parse_kv_items(args.env)
@@ -336,7 +336,7 @@ def _cmd_add_mcp_server(args: argparse.Namespace) -> int:
 
 
 def _cmd_add_skill(args: argparse.Namespace) -> int:
-    from sjtu_agent.agent.tools import tool_add_skill
+    from telecom_agent.agent.tools import tool_add_skill
 
     content = args.content or ""
     if args.content_file:
@@ -356,7 +356,7 @@ def _cmd_add_skill(args: argparse.Namespace) -> int:
 
 
 def _cmd_list_skills(args: argparse.Namespace) -> int:
-    from sjtu_agent.agent.tools import tool_list_skills
+    from telecom_agent.agent.tools import tool_list_skills
 
     payload = tool_list_skills(include_content=args.include_content)
     print_json(payload)
@@ -364,7 +364,7 @@ def _cmd_list_skills(args: argparse.Namespace) -> int:
 
 
 def _cmd_manage_skill(args: argparse.Namespace) -> int:
-    from sjtu_agent.agent.tools import tool_manage_skill
+    from telecom_agent.agent.tools import tool_manage_skill
 
     payload = tool_manage_skill(action=args.action, name=args.name)
     print_json(payload)
@@ -372,7 +372,7 @@ def _cmd_manage_skill(args: argparse.Namespace) -> int:
 
 
 def _cmd_web(args: argparse.Namespace) -> int:
-    from sjtu_agent.web.server import start
+    from telecom_agent.web.server import start
     start(port=args.port, open_browser=not args.no_browser)
     return 0
 

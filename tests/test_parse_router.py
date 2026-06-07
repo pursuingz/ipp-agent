@@ -4,7 +4,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from sjtu_agent.parsing.router import parse_file, parse_files
+from telecom_agent.parsing.router import parse_file, parse_files
 
 
 def _mk_local_tmpdir() -> Path:

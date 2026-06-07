@@ -1,5 +1,5 @@
 """
-sjtu_agent/scheduler/launchd.py — macOS launchd 实现
+telecom_agent/scheduler/launchd.py — macOS launchd 实现
 
 使用 plist 文件 + launchctl 管理后台服务。
 """
@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sjtu_agent.paths import DATA_DIR, LOG_DIR
+from telecom_agent.paths import DATA_DIR, LOG_DIR
 
 _DEFAULT_OUTPUT_DIR = Path.home() / "Library" / "LaunchAgents"
 
@@ -116,7 +116,7 @@ def _build_plist(
     log_path = LOG_DIR / spec["log"]
     payload: dict = {
         "Label": spec["label"],
-        "ProgramArguments": [str(python_executable), "-m", "sjtu_agent", spec["subcommand"]],
+        "ProgramArguments": [str(python_executable), "-m", "telecom_agent", spec["subcommand"]],
         "RunAtLoad": spec["run_at_load"],
         "StandardOutPath": str(log_path),
         "StandardErrorPath": str(log_path),

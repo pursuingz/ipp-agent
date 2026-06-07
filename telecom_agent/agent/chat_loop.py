@@ -1,4 +1,4 @@
-"""sjtu_agent/agent/chat_loop.py — 配置加载、聊天主循环、程序入口。"""
+"""telecom_agent/agent/chat_loop.py — 配置加载、聊天主循环、程序入口。"""
 from __future__ import annotations
 
 import json
@@ -10,11 +10,11 @@ import datetime as _dt
 from pathlib import Path
 from dotenv import load_dotenv
 
-from sjtu_agent.paths import AGENT_CONFIG_PATH, ENV_PATH, DDL_CACHE_PATH
-from sjtu_agent.terminal_ui import print_markdown_message, print_rule
-from sjtu_agent.agent.prompts import SYSTEM_PROMPT
-from sjtu_agent.agent.runner import _make_client, _run_one_turn, _is_anthropic_model, Spinner
-from sjtu_agent.agent.tools import TOOLS, run_tool, _fetch_ddls_parallel, _ddl_cache_get, tool_check_setup, _load_reminders
+from telecom_agent.paths import AGENT_CONFIG_PATH, ENV_PATH, DDL_CACHE_PATH
+from telecom_agent.terminal_ui import print_markdown_message, print_rule
+from telecom_agent.agent.prompts import SYSTEM_PROMPT
+from telecom_agent.agent.runner import _make_client, _run_one_turn, _is_anthropic_model, Spinner
+from telecom_agent.agent.tools import TOOLS, run_tool, _fetch_ddls_parallel, _ddl_cache_get, tool_check_setup, _load_reminders
 
 load_dotenv(ENV_PATH)
 
@@ -454,7 +454,7 @@ def chat_loop(client, model: str):
 
 
 def main():
-    os.environ["SJTU_AGENT_INTERACTIVE_CHAT"] = "1"
+    os.environ["telecom_agent_INTERACTIVE_CHAT"] = "1"
     try:
         cfg = load_agent_config()
         if not cfg or not cfg.get("api_key"):
@@ -462,7 +462,7 @@ def main():
         client = _make_client(cfg)
         chat_loop(client, cfg["model"])
     finally:
-        os.environ.pop("SJTU_AGENT_INTERACTIVE_CHAT", None)
+        os.environ.pop("telecom_agent_INTERACTIVE_CHAT", None)
 
 
 if __name__ == "__main__":

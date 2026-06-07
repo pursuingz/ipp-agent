@@ -1,4 +1,4 @@
-"""sjtu_agent/news_aggregator/ranker.py — 新闻智能排序。
+"""telecom_agent/news_aggregator/ranker.py — 新闻智能排序。
 
 两段式：
 1. 关键词初筛（无 LLM，快速）
@@ -12,8 +12,8 @@ import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from sjtu_agent.news_aggregator.sources.base import NewsItem
-    from sjtu_agent.news_aggregator.profile import UserProfile
+    from telecom_agent.news_aggregator.sources.base import NewsItem
+    from telecom_agent.news_aggregator.profile import UserProfile
 
 
 class NewsRanker:
@@ -103,7 +103,7 @@ class NewsRanker:
         model: str,
     ) -> list[tuple["NewsItem", float, str]]:
         """LLM 批量打分 + 生成推荐理由。"""
-        from sjtu_agent.agent.runner import _is_anthropic_model
+        from telecom_agent.agent.runner import _is_anthropic_model
 
         persona = profile_data.get("persona_summary", "")
         interests = profile_data.get("interests", {})

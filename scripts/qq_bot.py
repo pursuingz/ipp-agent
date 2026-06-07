@@ -37,7 +37,7 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-from sjtu_agent.paths import CONFIG_PATH
+from telecom_agent.paths import CONFIG_PATH
 
 import agent
 import botpy

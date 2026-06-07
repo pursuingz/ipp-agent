@@ -1,12 +1,12 @@
-"""sjtu_agent/news_aggregator/digest.py — 日报 Markdown 生成器。"""
+"""telecom_agent/news_aggregator/digest.py — 日报 Markdown 生成器。"""
 from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from sjtu_agent.news_aggregator.sources.base import NewsItem
-    from sjtu_agent.news_aggregator.profile import UserProfile
+    from telecom_agent.news_aggregator.sources.base import NewsItem
+    from telecom_agent.news_aggregator.profile import UserProfile
 
 CST = timezone(timedelta(hours=8))
 

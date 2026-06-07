@@ -14,7 +14,7 @@ def test_build_skill_prompt_loads_enabled_builtin_skill(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    from sjtu_agent.extensions import skills
+    from telecom_agent.extensions import skills
 
     monkeypatch.setattr(skills, "CONFIG_PATH", config_path)
 
@@ -27,8 +27,8 @@ def test_get_available_tools_with_no_mcp_config_does_not_raise(tmp_path, monkeyp
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps({"mcp_servers": {}}), encoding="utf-8")
 
-    from sjtu_agent.extensions import mcp_client
-    from sjtu_agent.extensions.registry import get_available_tools
+    from telecom_agent.extensions import mcp_client
+    from telecom_agent.extensions.registry import get_available_tools
 
     monkeypatch.setattr(mcp_client, "CONFIG_PATH", config_path)
     mcp_client._TOOLS_CACHE.update({"ts": 0.0, "tools": [], "map": {}})
@@ -39,7 +39,7 @@ def test_get_available_tools_with_no_mcp_config_does_not_raise(tmp_path, monkeyp
 
 
 def test_mcp_async_runner_works_inside_existing_event_loop():
-    from sjtu_agent.extensions import mcp_client
+    from telecom_agent.extensions import mcp_client
 
     async def sample():
         return "ok"
@@ -51,8 +51,8 @@ def test_mcp_async_runner_works_inside_existing_event_loop():
 
 
 def test_builtin_run_tool_routes_mcp_prefix(monkeypatch):
-    from sjtu_agent.agent import tools
-    from sjtu_agent.extensions import mcp_client
+    from telecom_agent.agent import tools
+    from telecom_agent.extensions import mcp_client
 
     monkeypatch.setattr(mcp_client, "call_tool", lambda name, args: json.dumps({"name": name, "args": args}))
 
@@ -61,7 +61,7 @@ def test_builtin_run_tool_routes_mcp_prefix(monkeypatch):
 
 
 def test_add_mcp_server_requires_confirmation():
-    from sjtu_agent.agent.tools import tool_add_mcp_server
+    from telecom_agent.agent.tools import tool_add_mcp_server
 
     result = tool_add_mcp_server(
         server_id="demo",
@@ -78,8 +78,8 @@ def test_add_mcp_server_writes_config(tmp_path, monkeypatch):
     config_path = tmp_path / "config.json"
     config_path.write_text("{}", encoding="utf-8")
 
-    from sjtu_agent.agent import tools
-    from sjtu_agent.extensions import mcp_client
+    from telecom_agent.agent import tools
+    from telecom_agent.extensions import mcp_client
 
     monkeypatch.setattr(tools, "CONFIG_PATH", config_path)
     monkeypatch.setattr(mcp_client, "list_openai_tools", lambda force_refresh=False: [])
@@ -101,7 +101,7 @@ def test_add_skill_writes_and_enables(tmp_path, monkeypatch):
     config_path = tmp_path / "config.json"
     config_path.write_text("{}", encoding="utf-8")
 
-    from sjtu_agent.agent import tools
+    from telecom_agent.agent import tools
 
     monkeypatch.setattr(tools, "CONFIG_PATH", config_path)
 
@@ -119,7 +119,7 @@ def test_create_skill_requires_clarification_for_missing_details(tmp_path, monke
     config_path = tmp_path / "config.json"
     config_path.write_text("{}", encoding="utf-8")
 
-    from sjtu_agent.agent import tools
+    from telecom_agent.agent import tools
 
     monkeypatch.setattr(tools, "CONFIG_PATH", config_path)
 
@@ -133,7 +133,7 @@ def test_create_skill_generates_and_enables_skill(tmp_path, monkeypatch):
     config_path = tmp_path / "config.json"
     config_path.write_text("{}", encoding="utf-8")
 
-    from sjtu_agent.agent import tools
+    from telecom_agent.agent import tools
 
     monkeypatch.setattr(tools, "CONFIG_PATH", config_path)
 
@@ -161,7 +161,7 @@ def test_list_skills_includes_user_skill(tmp_path, monkeypatch):
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text("# Planner\nUse for planning.", encoding="utf-8")
 
-    from sjtu_agent.agent import tools
+    from telecom_agent.agent import tools
 
     monkeypatch.setattr(tools, "CONFIG_PATH", config_path)
 
@@ -185,7 +185,7 @@ def test_manage_skill_enable_disable_delete_user_skill(tmp_path, monkeypatch):
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text("# Planner\nUse for planning.", encoding="utf-8")
 
-    from sjtu_agent.agent import tools
+    from telecom_agent.agent import tools
 
     monkeypatch.setattr(tools, "CONFIG_PATH", config_path)
 

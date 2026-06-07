@@ -3,8 +3,8 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from sjtu_agent.agent.tools import tool_parse_local_file
-import sjtu_agent.agent.tools as tools_mod
+from telecom_agent.agent.tools import tool_parse_local_file
+import telecom_agent.agent.tools as tools_mod
 
 
 def _mk_local_tmpdir() -> Path:

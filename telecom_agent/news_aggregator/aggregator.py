@@ -1,18 +1,18 @@
-"""sjtu_agent/news_aggregator/aggregator.py — 主聚合流程。"""
+"""telecom_agent/news_aggregator/aggregator.py — 主聚合流程。"""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import TYPE_CHECKING
 
-from sjtu_agent.news_aggregator.sources.base import NewsItem
-from sjtu_agent.news_aggregator.sources.jwc import JwcSource
-from sjtu_agent.news_aggregator.sources.shuiyuan import ShuiyuanSource
-from sjtu_agent.news_aggregator.sources.official import OfficialSource
-from sjtu_agent.news_aggregator.sources.canvas import CanvasSource
-from sjtu_agent.news_aggregator.profile import UserProfile
-from sjtu_agent.news_aggregator.ranker import NewsRanker
-from sjtu_agent.news_aggregator.digest import DigestBuilder
-from sjtu_agent.news_aggregator.storage import NewsStorage
+from telecom_agent.news_aggregator.sources.base import NewsItem
+from telecom_agent.news_aggregator.sources.jwc import JwcSource
+from telecom_agent.news_aggregator.sources.shuiyuan import ShuiyuanSource
+from telecom_agent.news_aggregator.sources.official import OfficialSource
+from telecom_agent.news_aggregator.sources.canvas import CanvasSource
+from telecom_agent.news_aggregator.profile import UserProfile
+from telecom_agent.news_aggregator.ranker import NewsRanker
+from telecom_agent.news_aggregator.digest import DigestBuilder
+from telecom_agent.news_aggregator.storage import NewsStorage
 
 
 class NewsAggregator:
@@ -85,8 +85,8 @@ class NewsAggregator:
 
     def send_via_telegram(self, html_digest: str) -> bool:
         """通过 Telegram 推送日报。"""
-        from sjtu_agent import paths as _paths
-        from sjtu_agent.paths import read_json_safe
+        from telecom_agent import paths as _paths
+        from telecom_agent.paths import read_json_safe
         import requests
 
         cfg = read_json_safe(_paths.CONFIG_PATH, default={})
@@ -127,8 +127,8 @@ class NewsAggregator:
 
     def send_via_wechat(self, md_digest: str) -> bool:
         """通过微信 ilink Bot 推送日报（纯文本/Markdown）。"""
-        from sjtu_agent import paths as _paths
-        from sjtu_agent.paths import read_json_safe
+        from telecom_agent import paths as _paths
+        from telecom_agent.paths import read_json_safe
         import sys, os
 
         cfg = read_json_safe(_paths.CONFIG_PATH, default={})

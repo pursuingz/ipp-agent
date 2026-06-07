@@ -1,4 +1,4 @@
-"""sjtu_agent/news_aggregator/sources/shuiyuan.py — 水源社区热帖爬虫。
+"""telecom_agent/news_aggregator/sources/shuiyuan.py — 水源社区热帖爬虫。
 
 使用 Discourse JSON API，需要 shuiyuan_user_api_key 或 shuiyuan_cookies。
 """
@@ -9,9 +9,9 @@ from typing import Optional
 
 import requests
 
-from sjtu_agent.news_aggregator.sources.base import BaseNewsSource, NewsItem, CST
-from sjtu_agent import paths as _paths
-from sjtu_agent.paths import read_json_safe
+from telecom_agent.news_aggregator.sources.base import BaseNewsSource, NewsItem, CST
+from telecom_agent import paths as _paths
+from telecom_agent.paths import read_json_safe
 
 _BASE = "https://shuiyuan.sjtu.edu.cn"
 _UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"

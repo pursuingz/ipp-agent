@@ -28,7 +28,7 @@ from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
-from sjtu_agent.paths import CONFIG_PATH, ENV_PATH, SCHEDULE_CACHE_PATH as _SCHEDULE_CACHE_PATH
+from telecom_agent.paths import CONFIG_PATH, ENV_PATH, SCHEDULE_CACHE_PATH as _SCHEDULE_CACHE_PATH
 
 try:
     from playwright.sync_api import sync_playwright

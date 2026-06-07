@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 
-import sjtu_agent.cli as cli
+import telecom_agent.cli as cli
 
 
 def test_cmd_qq_bot_dispatches_to_run_script(monkeypatch):

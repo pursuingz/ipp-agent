@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sjtu_agent.paths import (
+from telecom_agent.paths import (
     CONFIG_PATH,
     USER_PROFILE_PATH,
     CARE_STATE_PATH,

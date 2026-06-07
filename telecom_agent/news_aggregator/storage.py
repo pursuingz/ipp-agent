@@ -1,15 +1,15 @@
-"""sjtu_agent/news_aggregator/storage.py — 已推送去重 + 历史归档。"""
+"""telecom_agent/news_aggregator/storage.py — 已推送去重 + 历史归档。"""
 from __future__ import annotations
 
 import time
 from datetime import datetime, timezone, timedelta
 from typing import TYPE_CHECKING
 
-from sjtu_agent import paths as _paths
-from sjtu_agent.paths import atomic_write_json, read_json_safe
+from telecom_agent import paths as _paths
+from telecom_agent.paths import atomic_write_json, read_json_safe
 
 if TYPE_CHECKING:
-    from sjtu_agent.news_aggregator.sources.base import NewsItem
+    from telecom_agent.news_aggregator.sources.base import NewsItem
 
 CST = timezone(timedelta(hours=8))
 _TTL_DAYS = 7  # 历史记录保留天数

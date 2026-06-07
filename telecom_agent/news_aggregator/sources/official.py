@@ -1,4 +1,4 @@
-"""sjtu_agent/news_aggregator/sources/official.py — 交大官网新闻爬虫。
+"""telecom_agent/news_aggregator/sources/official.py — 交大官网新闻爬虫。
 
 入口：https://news.sjtu.edu.cn/
 优先尝试 RSS，失败降级到 HTML 解析。
@@ -10,7 +10,7 @@ from typing import Optional
 
 import requests
 
-from sjtu_agent.news_aggregator.sources.base import BaseNewsSource, NewsItem, CST
+from telecom_agent.news_aggregator.sources.base import BaseNewsSource, NewsItem, CST
 
 _BASE = "https://news.sjtu.edu.cn"
 _RSS_URL = "https://news.sjtu.edu.cn/rss.xml"

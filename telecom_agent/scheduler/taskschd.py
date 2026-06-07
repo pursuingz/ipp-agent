@@ -1,5 +1,5 @@
 """
-sjtu_agent/scheduler/taskschd.py — Windows Task Scheduler 实现
+telecom_agent/scheduler/taskschd.py — Windows Task Scheduler 实现
 
 使用 schtasks 命令行工具管理后台服务：
   - daily-report   : 每天定时触发（如 22:00）
@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sjtu_agent.paths import DATA_DIR, LOG_DIR
+from telecom_agent.paths import DATA_DIR, LOG_DIR
 
 # Windows 任务计划程序中的任务名前缀
 _TASK_PREFIX = "SJTUAgent"
@@ -151,7 +151,7 @@ def install(
         # pythonw.exe 无控制台窗口，日志由各子命令的 logging 模块写入文件
         pyw = str(Path(py).with_name("pythonw.exe"))
         program = pyw
-        arguments = f"-m sjtu_agent {subcommand}"
+        arguments = f"-m telecom_agent {subcommand}"
 
         # 先删除已存在的同名任务
         _delete_task(task_name)

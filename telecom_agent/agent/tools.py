@@ -1,4 +1,4 @@
-"""sjtu_agent/agent/tools.py — 工具定义（TOOLS）与所有 tool_xxx 实现。
+"""telecom_agent/agent/tools.py — 工具定义（TOOLS）与所有 tool_xxx 实现。
 
 包含：
 - TOOLS 列表（OpenAI function calling 格式）
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import requests
 
-from sjtu_agent.paths import (
+from telecom_agent.paths import (
     AGENT_CONFIG_PATH,
     CARE_STATE_PATH,
     CONFIG_PATH,
@@ -36,10 +36,10 @@ from sjtu_agent.paths import (
     atomic_write_json,
     read_json_safe,
 )
-from sjtu_agent.parsing import parse_file as parse_router_file
+from telecom_agent.parsing import parse_file as parse_router_file
 
 ROOT = PROJECT_ROOT
-_INTERACTIVE_CHAT_ENV = "SJTU_AGENT_INTERACTIVE_CHAT"
+_INTERACTIVE_CHAT_ENV = "telecom_agent_INTERACTIVE_CHAT"
 _PARSE_BACKEND_INSTALL = {
     "paddleocr": {"label": "OCR", "modules": ["paddleocr"], "packages": ["paddleocr==3.6.0"]},
     "whisper": {"label": "ASR", "modules": ["whisper"], "packages": ["openai-whisper==20250625"]},
@@ -1828,7 +1828,7 @@ def tool_check_setup() -> dict:
     env_pass  = os.environ.get("JACCOUNT_PASSWORD", "")
     mooc_user = os.environ.get("MOOC_USERNAME", "")
     mooc_pass = os.environ.get("MOOC_PASSWORD", "")
-    from sjtu_agent.agent.chat_loop import load_agent_config
+    from telecom_agent.agent.chat_loop import load_agent_config
     agent_cfg = load_agent_config()
     canvas_auto_ready, canvas_auto_reason = _canvas_auto_setup_state()
 
@@ -2065,7 +2065,7 @@ def tool_add_mcp_server(
     atomic_write_json(CONFIG_PATH, cfg)
 
     try:
-        from sjtu_agent.extensions.mcp_client import list_openai_tools
+        from telecom_agent.extensions.mcp_client import list_openai_tools
         list_openai_tools(force_refresh=True)
     except Exception:
         pass
@@ -2784,7 +2784,7 @@ def tool_login_platform(platform: str) -> dict:
 # 缓存文件存放在 DATA_DIR/.ddl_cache.json，进程重启后依然有效。
 # TTL = 15 分钟（900 秒）；若缓存命中则直接返回，避免每次都发起网络请求。
 
-from sjtu_agent.paths import DDL_CACHE_PATH as _DDL_CACHE_PATH
+from telecom_agent.paths import DDL_CACHE_PATH as _DDL_CACHE_PATH
 
 _DDL_CACHE_TTL = 900  # 秒（15 分钟）
 
@@ -5201,7 +5201,7 @@ def tool_submit_canvas_assignment(
 def run_tool(name: str, args: dict) -> str:
     try:
         if name.startswith("mcp__"):
-            from sjtu_agent.extensions.mcp_client import call_tool
+            from telecom_agent.extensions.mcp_client import call_tool
             return call_tool(name, args or {})
         if   name == "check_setup":         r = tool_check_setup()
         elif name == "save_credentials":    r = tool_save_credentials(**args)

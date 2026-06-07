@@ -1,5 +1,5 @@
 """
-sjtu_agent/web/server.py — 本地 Web 配置界面 HTTP Server
+telecom_agent/web/server.py — 本地 Web 配置界面 HTTP Server
 
 使用方式：
     sjtu-agent web                # 启动后自动打开浏览器
@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from sjtu_agent.paths import ENV_PATH, CONFIG_PATH, AGENT_CONFIG_PATH
+from telecom_agent.paths import ENV_PATH, CONFIG_PATH, AGENT_CONFIG_PATH
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -699,7 +699,7 @@ def _start_feishu_bot() -> dict:
     if not (cfg.get("feishu_app_id") and cfg.get("feishu_app_secret")):
         return {"ok": False, "error": "请先填写并保存飞书 App ID / App Secret"}
     try:
-        from sjtu_agent.scheduler import install_daemons
+        from telecom_agent.scheduler import install_daemons
         from pathlib import Path as _P
         install_daemons(
             service_names=("feishu-bot",),
@@ -976,7 +976,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             try:
                 from pathlib import Path as _P
-                from sjtu_agent.scheduler.launchd import (
+                from telecom_agent.scheduler.launchd import (
                     _SERVICE_SPECS, _build_plist, _DEFAULT_OUTPUT_DIR,
                 )
 

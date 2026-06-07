@@ -8,7 +8,7 @@ setup_config.py — 自动从 Chrome 读取 cookie，生成 config.json
 
 import json
 import sys
-from sjtu_agent.paths import CONFIG_PATH
+from telecom_agent.paths import CONFIG_PATH
 
 try:
     import browser_cookie3

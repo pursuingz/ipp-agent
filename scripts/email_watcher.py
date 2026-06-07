@@ -33,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sjtu_agent.paths import CONFIG_PATH, DATA_DIR, ENV_PATH, atomic_write_json, read_json_safe
+from telecom_agent.paths import CONFIG_PATH, DATA_DIR, ENV_PATH, atomic_write_json, read_json_safe
 
 _STATE_PATH = DATA_DIR / "email_watcher_state.json"
 _CHECK_INTERVAL = 60

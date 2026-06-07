@@ -31,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from sjtu_agent.paths import CONFIG_PATH
+from telecom_agent.paths import CONFIG_PATH
 
 import telebot
 import agent
@@ -401,7 +401,7 @@ def _streamed_turn(sess: dict, user_text: str, on_progress, on_tool_result=None)
 
     # 记录对话到 conversation_log（供用户画像更新使用）
     try:
-        from sjtu_agent.news_aggregator.profile import log_conversation
+        from telecom_agent.news_aggregator.profile import log_conversation
         log_conversation(user_text, full_text)
     except Exception:
         pass
@@ -834,9 +834,9 @@ def cmd_news(msg):
     bot.reply_to(msg, "⏳ 正在采集新闻，请稍候（约 30 秒）…")
     def run():
         try:
-            from sjtu_agent.news_aggregator import NewsAggregator
-            from sjtu_agent.agent.chat_loop import load_agent_config
-            from sjtu_agent.agent.runner import _make_client
+            from telecom_agent.news_aggregator import NewsAggregator
+            from telecom_agent.agent.chat_loop import load_agent_config
+            from telecom_agent.agent.runner import _make_client
             cfg = load_agent_config()
             llm_client = _make_client(cfg) if cfg.get("api_key") else None
             agg = NewsAggregator(llm_client=llm_client, model=cfg.get("model", ""))
@@ -858,7 +858,7 @@ def cmd_news_block(msg):
         return
     category = parts[1].strip()
     try:
-        from sjtu_agent.news_aggregator.profile import UserProfile
+        from telecom_agent.news_aggregator.profile import UserProfile
         UserProfile().block_category(category)
         bot.reply_to(msg, f"✅ 已屏蔽「{category}」，下次日报不再推送此类内容。")
     except Exception as e:
@@ -876,7 +876,7 @@ def cmd_news_unblock(msg):
         return
     category = parts[1].strip()
     try:
-        from sjtu_agent.news_aggregator.profile import UserProfile
+        from telecom_agent.news_aggregator.profile import UserProfile
         UserProfile().unblock_category(category)
         bot.reply_to(msg, f"✅ 已取消屏蔽「{category}」。")
     except Exception as e:
@@ -889,7 +889,7 @@ def cmd_news_reset(msg):
     if not _is_authorized(msg.chat.id, msg):
         return
     try:
-        from sjtu_agent.news_aggregator.profile import UserProfile
+        from telecom_agent.news_aggregator.profile import UserProfile
         UserProfile().reset()
         bot.reply_to(msg, "✅ 用户画像已重置，下次日报将从零开始学习你的偏好。")
     except Exception as e:

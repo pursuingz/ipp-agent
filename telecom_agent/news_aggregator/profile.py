@@ -1,4 +1,4 @@
-"""sjtu_agent/news_aggregator/profile.py — 用户画像分析与更新。
+"""telecom_agent/news_aggregator/profile.py — 用户画像分析与更新。
 
 画像存储在 user_profile.json，包含：
 - keywords: 关键词词频（从对话历史提取）
@@ -20,8 +20,8 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
 
-from sjtu_agent import paths as _paths
-from sjtu_agent.paths import atomic_write_json, read_json_safe
+from telecom_agent import paths as _paths
+from telecom_agent.paths import atomic_write_json, read_json_safe
 
 CST = timezone(timedelta(hours=8))
 
@@ -193,7 +193,7 @@ class UserProfile:
 
     def _llm_analyze(self, client, model: str, conversations: list, data: dict) -> dict | None:
         """调用 LLM 分析对话历史，返回新画像。"""
-        from sjtu_agent.agent.runner import _is_anthropic_model
+        from telecom_agent.agent.runner import _is_anthropic_model
 
         # 构建对话摘要
         conv_text = ""

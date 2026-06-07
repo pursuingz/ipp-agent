@@ -24,7 +24,7 @@ APP_AUTHOR = "sjtu"
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = PACKAGE_ROOT.parent
-DATA_DIR = Path(os.environ.get("SJTU_AGENT_HOME", user_data_dir(APP_NAME)))
+DATA_DIR = Path(os.environ.get("telecom_agent_HOME", user_data_dir(APP_NAME)))
 LOG_DIR = DATA_DIR / "logs"
 ENV_PATH = DATA_DIR / ".env"
 
@@ -59,7 +59,7 @@ def atomic_write_json(path: Path, data, *, indent: int = 2) -> None:
     崩溃/磁盘满/被 SIGKILL 时绝不会留下半截写入的状态文件，避免下次启动时
     误读成空对象触发"重发整批已发送提醒"事故。
 
-    使用：sjtu_agent.paths.atomic_write_json(REMIND_STATE_PATH, state)
+    使用：telecom_agent.paths.atomic_write_json(REMIND_STATE_PATH, state)
     """
     import json as _json
     import os as _os

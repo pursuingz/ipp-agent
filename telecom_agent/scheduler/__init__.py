@@ -1,5 +1,5 @@
 """
-sjtu_agent/scheduler — 跨平台后台守护进程调度层
+telecom_agent/scheduler — 跨平台后台守护进程调度层
 
 根据当前操作系统自动选择合适的实现：
   - macOS   → launchd（plist + launchctl）
@@ -21,7 +21,7 @@ from pathlib import Path
 def _default_service_names() -> tuple[str, ...]:
     """根据 config.json 中的推送渠道开关返回默认服务列表。"""
     try:
-        from sjtu_agent.paths import CONFIG_PATH
+        from telecom_agent.paths import CONFIG_PATH
         import json
         cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8")) if CONFIG_PATH.exists() else {}
     except Exception:
@@ -64,14 +64,14 @@ def install_daemons(
     返回包含安装结果的字典。
     """
     if sys.platform == "darwin":
-        from sjtu_agent.scheduler.launchd import install as _install
+        from telecom_agent.scheduler.launchd import install as _install
     elif sys.platform == "win32":
         if backend == "psmux":
-            from sjtu_agent.scheduler.psmuxd import install as _install
+            from telecom_agent.scheduler.psmuxd import install as _install
         else:
-            from sjtu_agent.scheduler.taskschd import install as _install
+            from telecom_agent.scheduler.taskschd import install as _install
     elif sys.platform.startswith("linux"):
-        from sjtu_agent.scheduler.systemd import install as _install
+        from telecom_agent.scheduler.systemd import install as _install
     else:
         raise RuntimeError(
             f"不支持的平台: {sys.platform}。"
@@ -105,14 +105,14 @@ def uninstall_daemons(
         backend        Windows 后端选择：taskschd（默认）或 psmux
     """
     if sys.platform == "darwin":
-        from sjtu_agent.scheduler.launchd import uninstall as _uninstall
+        from telecom_agent.scheduler.launchd import uninstall as _uninstall
     elif sys.platform == "win32":
         if backend == "psmux":
-            from sjtu_agent.scheduler.psmuxd import uninstall as _uninstall
+            from telecom_agent.scheduler.psmuxd import uninstall as _uninstall
         else:
-            from sjtu_agent.scheduler.taskschd import uninstall as _uninstall
+            from telecom_agent.scheduler.taskschd import uninstall as _uninstall
     elif sys.platform.startswith("linux"):
-        from sjtu_agent.scheduler.systemd import uninstall as _uninstall
+        from telecom_agent.scheduler.systemd import uninstall as _uninstall
     else:
         raise RuntimeError(f"不支持的平台: {sys.platform}")
 
@@ -133,14 +133,14 @@ def daemon_status(
     返回包含各服务状态的字典。
     """
     if sys.platform == "darwin":
-        from sjtu_agent.scheduler.launchd import status as _status
+        from telecom_agent.scheduler.launchd import status as _status
     elif sys.platform == "win32":
         if backend == "psmux":
-            from sjtu_agent.scheduler.psmuxd import status as _status
+            from telecom_agent.scheduler.psmuxd import status as _status
         else:
-            from sjtu_agent.scheduler.taskschd import status as _status
+            from telecom_agent.scheduler.taskschd import status as _status
     elif sys.platform.startswith("linux"):
-        from sjtu_agent.scheduler.systemd import status as _status
+        from telecom_agent.scheduler.systemd import status as _status
     else:
         return {"error": f"不支持的平台: {sys.platform}", "services": []}
 

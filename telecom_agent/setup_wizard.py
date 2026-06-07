@@ -9,7 +9,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from sjtu_agent.scheduler import (
+from telecom_agent.scheduler import (
     available_service_names,
     install_daemons,
 )
@@ -18,13 +18,13 @@ def _get_launchd_state_checker():
     """延迟导入 macOS launchd 状态查询，在非 macOS 平台返回 None。"""
     if sys.platform == "darwin":
         try:
-            from sjtu_agent.scheduler.launchd import status as _launchd_status
+            from telecom_agent.scheduler.launchd import status as _launchd_status
             return _launchd_status
         except ImportError:
             pass
     return None
-from sjtu_agent.paths import AGENT_CONFIG_PATH, CONFIG_PATH, ENV_PATH, describe_runtime_paths
-from sjtu_agent.terminal_ui import print_bullets, print_json, print_key_value, print_markdown_message, print_rule, print_status
+from telecom_agent.paths import AGENT_CONFIG_PATH, CONFIG_PATH, ENV_PATH, describe_runtime_paths
+from telecom_agent.terminal_ui import print_bullets, print_json, print_key_value, print_markdown_message, print_rule, print_status
 
 
 def _print_header(title: str) -> None:
@@ -398,7 +398,7 @@ def _install_background_services(args: argparse.Namespace) -> dict[str, object]:
 
 def _daemon_state(args: argparse.Namespace) -> dict[str, object]:
     """查询当前平台后台服务安装状态。"""
-    from sjtu_agent.scheduler import daemon_status
+    from telecom_agent.scheduler import daemon_status
     platform_kwargs: dict = {}
     if hasattr(args, "output_dir") and args.output_dir:
         platform_kwargs["output_dir"] = Path(args.output_dir)
@@ -1048,7 +1048,7 @@ class SetupConversation:
         old_argv = sys.argv[:]
         sys.argv = ["agent"]
         try:
-            from sjtu_agent.agent.chat_loop import main as agent_main
+            from telecom_agent.agent.chat_loop import main as agent_main
             agent_main()
             return 0
         except SystemExit as exc:

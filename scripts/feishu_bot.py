@@ -33,7 +33,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sjtu_agent.paths import CONFIG_PATH
+from telecom_agent.paths import CONFIG_PATH
 
 import lark_oapi as lark
 from lark_oapi.api.im.v1 import (
@@ -92,7 +92,7 @@ _cooldown_lock = threading.Lock()
 _COOLDOWN_SEC = 10
 
 # ── 会话持久化 ──────────────────────────────────────────────────────────────
-from sjtu_agent.paths import DATA_DIR
+from telecom_agent.paths import DATA_DIR
 _SESSIONS_FILE = DATA_DIR / "feishu_sessions.json"
 _SAVE_LOCK = threading.Lock()
 _MAX_SESSION_AGE_DAYS = 30
@@ -900,7 +900,7 @@ def _do_hw_answer(open_id: str) -> str:
         ctx = _hw_context.get(open_id, {})
     if not ctx:
         return "[homework] 请先用 /hw do <序号> 分析作业。"
-    from sjtu_agent.homework_agent import run_homework_check
+    from telecom_agent.homework_agent import run_homework_check
     return "[homework] 📝 正在生成完整解答…\n\n" + run_homework_check(
         specific_idx=ctx["idx"], answer_mode=True)
 
@@ -1018,7 +1018,7 @@ def _handle_commands(open_id: str, text: str) -> str | None:
             )
         if cmd == "/hw":
             sub = parts[1] if len(parts) > 1 else ""
-            from sjtu_agent.homework_agent import run_homework_check
+            from telecom_agent.homework_agent import run_homework_check
             if sub == "do":
                 if len(parts) < 3:
                     return "用法：/hw do <序号>"
@@ -1059,7 +1059,7 @@ def _handle_commands(open_id: str, text: str) -> str | None:
                 return run_homework_check(list_only=True)
         if cmd == "/template":
             sub = parts[1].strip() if len(parts) > 1 else ""
-            from sjtu_agent.overleaf_client import list_local_templates, apply_template
+            from telecom_agent.overleaf_client import list_local_templates, apply_template
             templates = list_local_templates()
             if not templates:
                 return "暂无可用模板。"

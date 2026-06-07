@@ -1,4 +1,4 @@
-"""sjtu_agent/news_aggregator/sources/canvas.py — Canvas 课程通告爬虫。
+"""telecom_agent/news_aggregator/sources/canvas.py — Canvas 课程通告爬虫。
 
 使用 Canvas API，需要 canvas_token。
 只抓通告（announcement），不抓作业（已有 ddl_checker）。
@@ -10,9 +10,9 @@ from typing import Optional
 
 import requests
 
-from sjtu_agent.news_aggregator.sources.base import BaseNewsSource, NewsItem, CST
-from sjtu_agent import paths as _paths
-from sjtu_agent.paths import read_json_safe
+from telecom_agent.news_aggregator.sources.base import BaseNewsSource, NewsItem, CST
+from telecom_agent import paths as _paths
+from telecom_agent.paths import read_json_safe
 
 
 def _parse_iso(s: str) -> Optional[datetime]:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from sjtu_agent.paths import DATA_DIR, PACKAGE_ROOT, PROJECT_ROOT, CONFIG_PATH, read_json_safe
+from telecom_agent.paths import DATA_DIR, PACKAGE_ROOT, PROJECT_ROOT, CONFIG_PATH, read_json_safe
 
 
 def _skill_config() -> dict:

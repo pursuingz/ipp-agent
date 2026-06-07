@@ -29,7 +29,7 @@ import tempfile
 from pathlib import Path
 
 import requests
-from sjtu_agent.paths import CONFIG_PATH
+from telecom_agent.paths import CONFIG_PATH
 
 try:
     from dotenv import load_dotenv

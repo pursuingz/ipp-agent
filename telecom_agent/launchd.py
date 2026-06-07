@@ -7,7 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from sjtu_agent.paths import DATA_DIR, LOG_DIR
+from telecom_agent.paths import DATA_DIR, LOG_DIR
 
 DEFAULT_DAILY_REPORT_TIME = (22, 0)
 DEFAULT_REMIND_INTERVAL = 60
@@ -75,7 +75,7 @@ def build_launch_agent_specs(
 def _build_plist_payload(spec: LaunchAgentSpec, python_executable: Path) -> dict[str, object]:
     payload: dict[str, object] = {
         "Label": spec.label,
-        "ProgramArguments": [str(python_executable), "-m", "sjtu_agent", spec.subcommand],
+        "ProgramArguments": [str(python_executable), "-m", "telecom_agent", spec.subcommand],
         "RunAtLoad": spec.run_at_load,
         "StandardOutPath": str(spec.log_path),
         "StandardErrorPath": str(spec.log_path),

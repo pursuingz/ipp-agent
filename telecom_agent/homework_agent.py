@@ -1,4 +1,4 @@
-"""sjtu_agent/homework_agent.py — Canvas 作业自动获取、分析与回传。
+"""telecom_agent/homework_agent.py — Canvas 作业自动获取、分析与回传。
 
 核心流程：
   1. 拉取 DDL → 过滤 Canvas + N 天内到期
@@ -15,14 +15,14 @@ import os
 import re
 from pathlib import Path
 
-from sjtu_agent.paths import ASSIGNMENTS_DIR
+from telecom_agent.paths import ASSIGNMENTS_DIR
 
 import agent
 
 
 def _get_feishu_config() -> dict | None:
     """读取飞书配置用于推送。"""
-    from sjtu_agent.paths import CONFIG_PATH
+    from telecom_agent.paths import CONFIG_PATH
     if not CONFIG_PATH.exists():
         return None
     try:
@@ -266,7 +266,7 @@ def _claude_code_solve(hw_dir: Path, course: str, aname: str, content: str,
     # 读取用户信息作为上下文
     user_ctx = ""
     try:
-        from sjtu_agent.paths import CONFIG_PATH, ENV_PATH
+        from telecom_agent.paths import CONFIG_PATH, ENV_PATH
         cfg_data = {}
         if CONFIG_PATH.exists():
             cfg_data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -294,7 +294,7 @@ def _claude_code_solve(hw_dir: Path, course: str, aname: str, content: str,
 
     # MATLAB 图表生成（若本机安装了 MATLAB）
     try:
-        from sjtu_agent.matlab_util import matlab_available, MATLAB_BIN
+        from telecom_agent.matlab_util import matlab_available, MATLAB_BIN
         if matlab_available():
             prompt += f"""
 8. 如需图表/数据可视化，**优先用 MATLAB 而非 Matplotlib**：

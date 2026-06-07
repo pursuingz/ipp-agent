@@ -1,4 +1,4 @@
-"""sjtu_agent/agent/prompts.py — 系统提示词与工具标签。
+"""telecom_agent/agent/prompts.py — 系统提示词与工具标签。
 
 
 
@@ -478,7 +478,7 @@ browse_mysjtu 的使用场景：成绩、绩点、奖学金、培养方案、注
 def build_system_prompt(*extra_sections: str) -> str:
     """Build the active system prompt, including enabled prompt-only skills."""
     try:
-        from sjtu_agent.extensions.skills import build_skill_prompt
+        from telecom_agent.extensions.skills import build_skill_prompt
         skill_prompt = build_skill_prompt()
     except Exception:
         skill_prompt = ""

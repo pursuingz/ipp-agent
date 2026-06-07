@@ -17,7 +17,7 @@ from datetime import timedelta
 from queue import Queue
 from typing import Any
 
-from sjtu_agent.paths import CONFIG_PATH, read_json_safe
+from telecom_agent.paths import CONFIG_PATH, read_json_safe
 
 
 _CACHE_TTL_SECONDS = 60

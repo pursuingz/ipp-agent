@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sjtu_agent.paths import DATA_DIR
+from telecom_agent.paths import DATA_DIR
 
 _OVERLEAF_BASE = "https://latex.sjtu.edu.cn"
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "sjtu_templates"
@@ -121,7 +121,7 @@ def compile_latex(tex_file: Path, work_dir: Path | None = None) -> tuple[bool, s
 
 def apply_template(template_name: str, target_dir: Path | None = None) -> str:
     """将模板复制到目标目录，返回操作说明文本。默认使用 PAPERS_DIR。"""
-    from sjtu_agent.paths import PAPERS_DIR
+    from telecom_agent.paths import PAPERS_DIR
     target_dir = Path(target_dir) if target_dir else PAPERS_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
 

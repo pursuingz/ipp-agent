@@ -25,7 +25,7 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from sjtu_agent.paths import CONFIG_PATH, REMINDERS_PATH, REMIND_CHECK_LOG_PATH, REMIND_STATE_PATH
+from telecom_agent.paths import CONFIG_PATH, REMINDERS_PATH, REMIND_CHECK_LOG_PATH, REMIND_STATE_PATH
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -77,13 +77,13 @@ def _save_reminders(reminders: list[dict]) -> None:
 
 
 def _load_state() -> dict:
-    from sjtu_agent.paths import read_json_safe
+    from telecom_agent.paths import read_json_safe
     return read_json_safe(STATE_PATH, default={})
 
 
 def _save_state(state: dict) -> None:
     """原子写入；失败时仍抛出异常，让调用方决定是否回滚已发送标记。"""
-    from sjtu_agent.paths import atomic_write_json
+    from telecom_agent.paths import atomic_write_json
     atomic_write_json(STATE_PATH, state)
 
 

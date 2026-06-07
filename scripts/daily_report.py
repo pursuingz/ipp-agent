@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from sjtu_agent.paths import CONFIG_PATH, DAILY_REPORT_LOG_PATH
+from telecom_agent.paths import CONFIG_PATH, DAILY_REPORT_LOG_PATH
 
 import agent
 import ddl_checker as dc
@@ -169,7 +169,7 @@ def _send_feishu(text: str) -> None:
 def _get_news() -> str:
     """从 NewsAggregator 获取最近新闻摘要。失败时返回空字符串。"""
     try:
-        from sjtu_agent.news_aggregator import NewsAggregator
+        from telecom_agent.news_aggregator import NewsAggregator
         agg = NewsAggregator()
         md_digest, _ = agg.run(hours=24, top_k=4)
         return md_digest or ""

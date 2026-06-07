@@ -1,4 +1,4 @@
-"""sjtu_agent/news_aggregator/sources/jwc.py — 教务处通知公告爬虫。
+"""telecom_agent/news_aggregator/sources/jwc.py — 教务处通知公告爬虫。
 
 入口：https://jwc.sjtu.edu.cn/xwtg/tztg.htm
 无需登录，直接 HTTP 请求。
@@ -12,7 +12,7 @@ from typing import Optional
 import requests
 from bs4 import BeautifulSoup
 
-from sjtu_agent.news_aggregator.sources.base import BaseNewsSource, NewsItem, CST
+from telecom_agent.news_aggregator.sources.base import BaseNewsSource, NewsItem, CST
 
 _BASE = "https://jwc.sjtu.edu.cn"
 _LIST_URL = "https://jwc.sjtu.edu.cn/xwtg/tztg.htm"

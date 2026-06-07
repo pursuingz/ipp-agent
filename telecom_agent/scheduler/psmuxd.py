@@ -1,5 +1,5 @@
 """
-sjtu_agent/scheduler/psmuxd.py — Windows psmux 后端实现
+telecom_agent/scheduler/psmuxd.py — Windows psmux 后端实现
 
 使用 psmux (tmux on Windows) 的分离会话管理后台服务。
 psmux 会话在 psmux 服务端进程存活期间保持运行，适合常驻进程管理。
@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sjtu_agent.paths import DATA_DIR, LOG_DIR
+from telecom_agent.paths import DATA_DIR, LOG_DIR
 
 _NAMESPACE = "sjtu-agent"
 
@@ -107,12 +107,12 @@ def install(
             capture_output=True, timeout=5,
         )
 
-        # 启动新会话：psmux -L sjtu-agent new -s <name> -d -- python -m sjtu_agent <sub>
+        # 启动新会话：psmux -L sjtu-agent new -s <name> -d -- python -m telecom_agent <sub>
         result = subprocess.run(
             [
                 _find_psmux(), "-L", _NAMESPACE,
                 "new-session", "-s", session, "-d",
-                "--", py, "-m", "sjtu_agent", subcommand,
+                "--", py, "-m", "telecom_agent", subcommand,
             ],
             capture_output=True, text=True, timeout=15,
         )

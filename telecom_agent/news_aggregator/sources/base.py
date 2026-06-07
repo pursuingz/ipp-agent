@@ -1,4 +1,4 @@
-"""sjtu_agent/news_aggregator/sources/base.py — 信息源抽象基类与数据结构。"""
+"""telecom_agent/news_aggregator/sources/base.py — 信息源抽象基类与数据结构。"""
 from __future__ import annotations
 
 import hashlib

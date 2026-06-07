@@ -1,4 +1,4 @@
-"""sjtu_agent/config.py — 统一配置访问层
+"""telecom_agent/config.py — 统一配置访问层
 
 替代全项目 30+ 处 json.loads(CONFIG_PATH.read_text())，提供：
 - 单例缓存（同一进程内只读一次，除非文件变化）
@@ -7,12 +7,12 @@
 - ENV_PATH .env 加载（最高优先级）
 
 用法：
-    from sjtu_agent.config import cfg
+    from telecom_agent.config import cfg
     token = cfg.canvas_token
     ids   = cfg.telegram_allowed_ids
 
 或直接用底层 dict（向后兼容）：
-    from sjtu_agent.config import cfg
+    from telecom_agent.config import cfg
     raw = cfg.raw()  # 返回完整 dict
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from sjtu_agent import paths as _paths
+from telecom_agent import paths as _paths
 
 
 # ---------------------------------------------------------------------------
@@ -295,5 +295,5 @@ class ConfigStore:
 # 模块级单例（便捷访问）
 # ---------------------------------------------------------------------------
 
-#: 全局单例，其他模块 `from sjtu_agent.config import cfg` 即可使用
+#: 全局单例，其他模块 `from telecom_agent.config import cfg` 即可使用
 cfg = ConfigStore()

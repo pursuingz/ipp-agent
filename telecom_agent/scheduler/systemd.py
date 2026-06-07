@@ -1,5 +1,5 @@
 """
-sjtu_agent/scheduler/systemd.py — Linux systemd 用户单元实现
+telecom_agent/scheduler/systemd.py — Linux systemd 用户单元实现
 
 使用 ~/.config/systemd/user/ 下的 .service 和 .timer 文件管理后台服务，
 通过 `systemctl --user` 命令加载和控制：
@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sjtu_agent.paths import DATA_DIR, LOG_DIR
+from telecom_agent.paths import DATA_DIR, LOG_DIR
 
 _SYSTEMD_USER_DIR = Path.home() / ".config" / "systemd" / "user"
 
@@ -110,7 +110,7 @@ After={wants_after}
 
 [Service]
 Type=simple
-ExecStart={python_executable} -m sjtu_agent {subcommand}
+ExecStart={python_executable} -m telecom_agent {subcommand}
 WorkingDirectory={DATA_DIR}
 StandardOutput=append:{log_path}
 StandardError=append:{log_path}

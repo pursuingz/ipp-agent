@@ -1,6 +1,6 @@
-"""sjtu_agent/agent/__init__.py — 统一导出接口。"""
-from sjtu_agent.agent.prompts import SYSTEM_PROMPT, _TOOL_LABELS, build_system_prompt
-from sjtu_agent.agent.tools import (
+"""telecom_agent/agent/__init__.py — 统一导出接口。"""
+from telecom_agent.agent.prompts import SYSTEM_PROMPT, _TOOL_LABELS, build_system_prompt
+from telecom_agent.agent.tools import (
     TOOLS, run_tool,
     tool_check_setup, tool_get_ddls, tool_get_next_lab, tool_get_all,
     tool_get_schedule, tool_query_grades,
@@ -19,16 +19,16 @@ from sjtu_agent.agent.tools import (
     tool_refresh_mysjtu_catalog,
     _fetch_ddls_parallel, _ddl_cache_get,
 )
-from sjtu_agent.agent.runner import (
+from telecom_agent.agent.runner import (
     Spinner, _make_client, _is_anthropic_model, _anthropic_tools,
     _run_one_turn, _run_one_turn_openai, _run_one_turn_anthropic,
     _stream_with_think_tags, _ANSI_OK,
 )
-from sjtu_agent.agent.chat_loop import (
+from telecom_agent.agent.chat_loop import (
     load_agent_config, setup_agent_config, chat_loop, main,
     _prefetch_ddls_background, _check_for_updates, _UPDATE_AVAILABLE,
 )
-from sjtu_agent.extensions.registry import get_available_tools, run_registered_tool
+from telecom_agent.extensions.registry import get_available_tools, run_registered_tool
 
 # Backward-compatible dynamic dispatcher. Existing integrations import
 # agent.run_tool; routing it through the registry lets MCP tools participate.

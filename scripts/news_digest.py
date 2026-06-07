@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from dotenv import load_dotenv
-from sjtu_agent.paths import ENV_PATH
+from telecom_agent.paths import ENV_PATH
 load_dotenv(ENV_PATH)
 
 
@@ -42,8 +42,8 @@ def main():
     model = ""
     if not args.no_llm:
         try:
-            from sjtu_agent.agent.chat_loop import load_agent_config
-            from sjtu_agent.agent.runner import _make_client
+            from telecom_agent.agent.chat_loop import load_agent_config
+            from telecom_agent.agent.runner import _make_client
             cfg = load_agent_config()
             if cfg.get("api_key") and cfg.get("model"):
                 llm_client = _make_client(cfg)
@@ -52,7 +52,7 @@ def main():
         except Exception as e:
             print(f"[news] LLM 初始化失败，降级到关键词排序：{e}", flush=True)
 
-    from sjtu_agent.news_aggregator import NewsAggregator
+    from telecom_agent.news_aggregator import NewsAggregator
     aggregator = NewsAggregator(llm_client=llm_client, model=model)
     md_digest, html_digest = aggregator.run(hours=args.hours, top_k=args.top_k)
 
@@ -79,10 +79,10 @@ def main():
 def _test_source(source_name: str):
     """测试单个信息源。"""
     source_map = {
-        "jwc":      lambda: __import__("sjtu_agent.news_aggregator.sources.jwc", fromlist=["JwcSource"]).JwcSource(),
-        "shuiyuan": lambda: __import__("sjtu_agent.news_aggregator.sources.shuiyuan", fromlist=["ShuiyuanSource"]).ShuiyuanSource(),
-        "official": lambda: __import__("sjtu_agent.news_aggregator.sources.official", fromlist=["OfficialSource"]).OfficialSource(),
-        "canvas":   lambda: __import__("sjtu_agent.news_aggregator.sources.canvas", fromlist=["CanvasSource"]).CanvasSource(),
+        "jwc":      lambda: __import__("telecom_agent.news_aggregator.sources.jwc", fromlist=["JwcSource"]).JwcSource(),
+        "shuiyuan": lambda: __import__("telecom_agent.news_aggregator.sources.shuiyuan", fromlist=["ShuiyuanSource"]).ShuiyuanSource(),
+        "official": lambda: __import__("telecom_agent.news_aggregator.sources.official", fromlist=["OfficialSource"]).OfficialSource(),
+        "canvas":   lambda: __import__("telecom_agent.news_aggregator.sources.canvas", fromlist=["CanvasSource"]).CanvasSource(),
     }
     if source_name not in source_map:
         print(f"未知信息源：{source_name}，可选：{list(source_map.keys())}")

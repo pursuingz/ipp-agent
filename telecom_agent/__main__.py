@@ -1,4 +1,4 @@
-from sjtu_agent.cli import main
+from telecom_agent.cli import main
 
 
 if __name__ == "__main__":

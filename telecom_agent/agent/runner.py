@@ -1,4 +1,4 @@
-"""sjtu_agent/agent/runner.py — LLM 客户端、流式处理、tool_use 循环。
+"""telecom_agent/agent/runner.py — LLM 客户端、流式处理、tool_use 循环。
 
 包含：
 - Spinner 终端进度指示器
@@ -19,20 +19,20 @@ from pathlib import Path
 from openai import OpenAI
 from anthropic import Anthropic
 
-from sjtu_agent.paths import AGENT_CONFIG_PATH, ENV_PATH
-from sjtu_agent.terminal_ui import print_markdown_message, print_rule
-from sjtu_agent.agent.prompts import _TOOL_LABELS
+from telecom_agent.paths import AGENT_CONFIG_PATH, ENV_PATH
+from telecom_agent.terminal_ui import print_markdown_message, print_rule
+from telecom_agent.agent.prompts import _TOOL_LABELS
 
 
 def _get_tools():
     """Lazy import TOOLS，避免 runner ↔ tools 循环依赖。"""
-    from sjtu_agent.agent.tools import TOOLS
+    from telecom_agent.agent.tools import TOOLS
     return TOOLS
 
 
 def _get_run_tool():
     """Lazy import run_tool，避免循环依赖。"""
-    from sjtu_agent.agent.tools import run_tool
+    from telecom_agent.agent.tools import run_tool
     return run_tool
 
 

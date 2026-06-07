@@ -27,7 +27,7 @@ import requests
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from sjtu_agent.paths import (
+from telecom_agent.paths import (
     CONFIG_PATH,
     DATA_DIR,
     atomic_write_json,
