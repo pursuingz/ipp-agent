@@ -3,7 +3,7 @@ requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sjtu-agent"
+name = "telecom-agent"
 version = "0.2.0-rc7"
 description = "Deployable SJTU campus agent with CLI, Telegram bot, and MCP server entrypoints."
 readme = "README.md"
@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
 [project.scripts]
-sjtu-agent = "sjtu_agent.cli:main"
+telecom-agent = "telecom_agent.cli:main"
 
 [tool.setuptools]
 py-modules = [
@@ -21,10 +21,10 @@ py-modules = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["sjtu_agent", "sjtu_agent.*"]
+include = ["telecom_agent", "telecom_agent.*"]
 
 [tool.setuptools.package-data]
-"sjtu_agent.web" = ["static/*"]
+"telecom_agent.web" = ["static/*"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
