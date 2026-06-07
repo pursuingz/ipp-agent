@@ -30,7 +30,7 @@ SJTU 耦合极深:约 1781 处引用,横跨 103 个文件。成体系而非零�
 | LLM | 多后端可配置(`base_url` + `api_key` + `model`) |
 | 保留模块 | DDL 聚合、作业 Agent、每日报告+提醒、Web UI+MCP |
 | Bot | Telegram(已有)+ Slack(新增);WhatsApp 缓一期(预留接口) |
-| 界面语言 | **英文为主 + 法文专名**,移除中文 |
+| 界面语言 | **英法双语切换**(`language: en\|fr`,运行时切换);专名保留原文,移除中文 |
 | 评分/学制 | /20 + ECTS、period/semester:**实现阶段抓包确认** |
 
 ---
@@ -53,6 +53,8 @@ telecom_agent/              # 原 sjtu_agent/,整包重命名
     formatting.py           #   latex_to_unicode + to_telegram_html + to_slack_mrkdwn
     telegram.py             #   原 telegram_bot.py 瘦身
     slack.py                #   新增:slack-bolt Socket Mode
+  i18n.py                   # 【新增】t(key) 译文查找 + 当前语言解析
+  locales/                  # 【新增】en.json / fr.json 消息目录
   scheduler/ web/ extensions/ parsing/   # 保留
 ```
 **决策**:借 fork 把根级裸模块 `ddl_checker.py` / `login.py` 收编进包内 `campus/`,顺手清掉 CLAUDE.md 记录的历史债。这两文件本就要逐函数重写,属"在改的代码上顺手改善",非无关重构。`news_aggregator/`、`sjtu_templates/` 删除。
@@ -65,6 +67,7 @@ telecom_agent/              # 原 sjtu_agent/,整包重命名
 | canvas/aihaoke/phycai/icourse cookies | `moodle.token` / `moodle.base_url` |
 | `shuiyuan_*` / `dyweb_*` / 体育体测 | `synapses.base_url` + session cookie |
 | `feishu_*` / `wechat_*` / `qq_*` | `slack.bot_token` / `slack.app_token` |
+| —(原无) | `language`(`en` / `fr`,默认 `en`) |
 
 同步改:`ConfigStore` 访问器、`setup_wizard.py`、`web/` 配置 UI、`.env.example`、`config.example.json`。`SJTU_AGENT_HOME` → `TELECOM_AGENT_HOME`,保留一次性迁移旧目录逻辑。
 
@@ -147,13 +150,13 @@ bots/slack.py       # slack-bolt Socket Mode
 
 | # | 阶段 | 主要产出 | 验证点 | 需用户配合 |
 |---|---|---|---|---|
-| 1 | 骨架:改名 + LLM 多后端 | 整包改名;CLI/目录/env 换;配置 schema 改 `llm.*`;删纯独立模块(news_aggregator、sjtu_templates、get_shiyuan_api) | `pytest` 通过;`telecom-agent doctor` 正常;CLI chat 能用任意 OpenAI 兼容后端对话 | 提供可用 LLM base_url+key |
+| 1 | 骨架:改名 + LLM 多后端 + i18n | 整包改名;CLI/目录/env 换;配置 schema 改 `llm.*` + 加 `language`;引入 i18n 框架(`i18n.py` + `locales/`);删纯独立模块(news_aggregator、sjtu_templates、get_shiyuan_api) | `pytest` 通过;`telecom-agent doctor` 正常;CLI chat 能用任意 OpenAI 兼容后端对话;`--lang fr` 切换 UI 文案 | 提供可用 LLM base_url+key |
 | 2 | SAML 登录(`campus/auth.py`) | 重写 login.py;Playwright 自动登录 Télécom IdP,持久化 Moodle/SynapseS cookie;保留 `ManualLoginRequired` | `telecom-agent login` 跑通,产出有效 cookie | **抓包**:Moodle 登录跳转(idp、是否 2FA)+ 账号 |
 | 3 | Moodle DDL(`campus/moodle.py`) | 路 A(WS token)优先,回退路 B(session AJAX);接 `tool_get_ddls` | `telecom-agent ddl` 列出真实 Moodle 作业截止 | **抓包**:确认路 A 是否可行 |
 | 4 | SynapseS 课表/成绩(`campus/synapses.py`) | session 抓包复刻接口;接 `tool_get_schedule`/`tool_query_grades`;时区 Europe/Paris | 问"今天有什么课"返回真实课表 | **抓包**:SynapseS 课表/成绩 XHR |
 | 5 | 收尾清理 + 系统提示词 | git rm 剩余 SJTU 残留;`grep -i sjtu` 清零;prompts.py 重写(见 §5) | `pytest` 通过;全仓 grep 无残留;各子命令能启动 | — |
 | 6 | Bot 层 | 抽 base/formatting;Telegram 瘦身回归;新增 slack.py + `slack-bot` 子命令 + scheduler 服务 | Telegram 回归;Slack 能对话/查 DDL/收发文件 | 提供 Slack bot_token+app_token |
-| 7 | Web UI + 向导 + 文档 | setup_wizard、web/、.env.example、config.example.json、README 同步新 schema | `telecom-agent web` 能写出可用 config;全链路冒烟 | — |
+| 7 | Web UI + 向导 + 文档 + 译文补全 | setup_wizard、web/、.env.example、config.example.json、README 同步新 schema;补全 `fr.json` 全部译文 | `telecom-agent web` 能写出可用 config;en/fr 切换全链路冒烟 | — |
 
 ### 测试策略
 - 现有 SJTU 专属测试(`test_icourse_ddl`、`test_config` 的 `oc.sjtu` 断言等)随对应阶段改写或删除,不留误导性绿灯。
@@ -188,8 +191,13 @@ bots/slack.py       # slack-bolt Socket Mode
 1. **评分制**:SJTU 绩点/GPA(/4)→ 法国 **/20 + ECTS**。`query_grades` 展示逻辑改 /20 平均分 + ECTS 学分,不照搬绩点公式。
 2. **学制**:Télécom 可能 period 制(P1–P4)而非中式学期。`_build_date_ctx` 推算逻辑待抓包确认后改。
 
-### 界面语言
-**英文为主 + 法文专有名词**(Moodle、SynapseS、course code、notes /20 等),移除中文。横切影响:用户可见文案(CLI 输出、bot 回复、web UI、setup wizard、terminal_ui)全面英文化;代码注释不强制翻译(不影响用户),按需处理。
+### 界面语言 —— 英法双语切换
+引入轻量 i18n:`telecom_agent/i18n.py` 提供 `t(key, **kwargs)`,从 `locales/en.json` / `locales/fr.json` 按配置 `language`(en/fr,默认 en)查译文;运行时可切换(配置项 + CLI `--lang` + setup 选项)。
+- **固定 UI 文案**(CLI 输出、bot 回复模板、web UI、setup wizard、terminal_ui、`_TOOL_LABELS`)→ 走 message catalog,en/fr 各一份。
+- **LLM 自由回复**→ 不维护两份 `SYSTEM_PROMPT`;用单一英文 prompt + 按 `language` 动态注入一句 `Always respond to the user in {English|French}.`,由模型用目标语言作答。
+- **专有名词**(Moodle、SynapseS、course code、notes /20 等)不翻译。
+- 中文全部移除。
+- 代码注释不强制翻译(不影响用户),按需处理。
 
 ---
 
