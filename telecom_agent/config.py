@@ -21,7 +21,10 @@ import json
 import os
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from telecom_agent.campus.schools import School
 
 from telecom_agent import paths as _paths
 
@@ -159,12 +162,12 @@ class ConfigStore:
         return lang if lang in ("en", "fr") else "en"
 
     # ── Multi-school registry ───────────────────────────────────────────
-    def schools(self) -> dict:
+    def schools(self) -> dict[str, School]:
         from telecom_agent.campus.schools import parse_school
         raw = self.get("schools", {}) or {}
         return {sid: parse_school(sid, school_cfg) for sid, school_cfg in raw.items()}
 
-    def enabled_schools(self) -> list:
+    def enabled_schools(self) -> list[School]:
         return sorted(
             (s for s in self.schools().values() if s.enabled),
             key=lambda s: s.priority,
