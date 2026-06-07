@@ -445,6 +445,12 @@ def _add_passthrough_parser(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sjtu-agent", description="Deployable CLI for SJTU Agent.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument(
+        "--lang",
+        choices=["en", "fr"],
+        default=None,
+        help="UI language (en/fr); overrides config.json `language`",
+    )
     subparsers = parser.add_subparsers(dest="command")
 
     register_setup_parser(subparsers, _parse_hhmm)
@@ -623,6 +629,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args, unknown = parser.parse_known_args(argv)
+    from telecom_agent import i18n
+    from telecom_agent.config import cfg
+    i18n.set_language(args.lang or cfg.language)
     if not getattr(args, "command", None):
         return _cmd_chat(argparse.Namespace(script_args=[]))
     if unknown:
