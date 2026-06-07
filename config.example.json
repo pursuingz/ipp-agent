@@ -3,10 +3,23 @@
 
   "language": "en",
 
-  "moodle_base_url": "https://moodle.ip-paris.fr",
-  "moodle_token": "",
-
-  "synapses_base_url": "https://synapses.ip-paris.fr",
+  "_schools_comment": "Per-school registry. Credentials live in .env as SCHOOL_<ID>_USERNAME/PASSWORD. priority: lower wins on cross-school conflicts.",
+  "schools": {
+    "telecom-paris": {
+      "enabled": true, "priority": 1, "sso": "cerbere",
+      "moodle":   { "base_url": "https://moodle.ip-paris.fr",
+                    "saml_idp": "9db0de7988a4bf8cac68ddab968afc00" },
+      "synapses": { "base_url": "https://synapses.telecom-paris.fr" }
+    },
+    "polytechnique": {
+      "enabled": false, "priority": 2, "sso": "cerbere",
+      "moodle":   { "base_url": "https://moodle.ip-paris.fr", "saml_idp": "" },
+      "synapses": null
+    },
+    "ensta-paris":      { "enabled": false, "priority": 3 },
+    "ensae":            { "enabled": false, "priority": 4 },
+    "telecom-sudparis": { "enabled": false, "priority": 5 }
+  },
 
   "telegram_token": "",
   "telegram_allowed_ids": [],
