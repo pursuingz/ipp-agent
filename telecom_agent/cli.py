@@ -240,7 +240,38 @@ def _cmd_setup_config(args: argparse.Namespace) -> int:
 
 
 def _cmd_login(args: argparse.Namespace) -> int:
-    return _run_module("login", args.script_args)
+    from telecom_agent.config import cfg
+    from telecom_agent.campus.auth import login_school, ManualLoginRequired
+
+    schools = cfg.enabled_schools()
+    if getattr(args, "school", None):
+        schools = [s for s in schools if s.id == args.school]
+        if not schools:
+            print(f"No enabled school with id '{args.school}'. "
+                  f"Check config.json 'schools'.")
+            return 1
+    if not schools:
+        print("No enabled schools configured. Add them under 'schools' in config.json.")
+        return 1
+
+    rc = 0
+    for s in schools:
+        print(f"[*] Logging in to {s.id} …")
+        try:
+            res = login_school(s, headless=not getattr(args, "show", False))
+            tok = res.get("ws_token") or ""
+            print(f"    ok — ws_token={'set' if tok else 'EMPTY'}, "
+                  f"cookie domains: {', '.join(res.get('cookies', {})) or 'none'}")
+            if not tok:
+                print("    warning: no Moodle WS token captured "
+                      "(see Phase 2 smoke note); session cookies still saved.")
+        except ManualLoginRequired as e:
+            print(f"    manual login required: {e}")
+            rc = 1
+        except Exception as e:  # pragma: no cover
+            print(f"    failed: {e}")
+            rc = 1
+    return rc
 
 
 def _cmd_ddl(args: argparse.Namespace) -> int:
@@ -457,7 +488,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_passthrough_parser(subparsers, "chat", "start interactive chat mode", _cmd_chat)
     _add_passthrough_parser(subparsers, "setup-config", "build config.json from browser cookies", _cmd_setup_config)
-    _add_passthrough_parser(subparsers, "login", "refresh platform cookies with Playwright", _cmd_login)
+    login_p = subparsers.add_parser("login", help="authenticate to enabled schools (Playwright SSO)")
+    login_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
+    login_p.add_argument("--show", action="store_true", help="run the browser headful (debug)")
+    login_p.set_defaults(func=_cmd_login)
     _add_passthrough_parser(subparsers, "ddl", "run the DDL checker report", _cmd_ddl)
     daily_rpt = subparsers.add_parser("daily-report", help="generate or send the daily report")
     daily_rpt.add_argument("--type", choices=["morning", "noon", "evening"],
