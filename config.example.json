@@ -1,51 +1,23 @@
 {
-  "_comment": "将此文件复制为 config.json 并填入真实凭据，config.json 已在 .gitignore 中",
+  "_comment": "Copy to config.json and fill real values. config.json is git-ignored.",
 
-  "canvas_base_url": "https://oc.sjtu.edu.cn",
-  "canvas_token": "YOUR_CANVAS_BEARER_TOKEN",
+  "language": "en",
 
-  "_deadline_guard_comment": "截止前未提交作业的紧急保底提醒。不会代写或自动提交，只会提醒并在 Canvas 场景下尝试打开提交页。",
-  "ddl_deadline_guard_enabled": true,
-  "ddl_deadline_guard_minutes": 5,
-  "ddl_deadline_guard_open_canvas": true,
+  "moodle_base_url": "https://moodle.ip-paris.fr",
+  "moodle_token": "",
 
-  "_aihaoke_courses_comment": "留空即可；首次运行会自动从 aihaoke 接口识别你的选修课并缓存 7 天。学期换课后运行 python ddl_checker.py --refresh-aihaoke-courses 强制刷新。",
-  "aihaoke_courses": null,
+  "synapses_base_url": "https://synapses.ip-paris.fr",
 
-  "aihaoke_cookies": {},
+  "telegram_token": "",
+  "telegram_allowed_ids": [],
+  "telegram_enabled": true,
 
-  "phycai_cookies": {
-    "ASP.NET_SessionId": "YOUR_SESSION_ID"
-  },
+  "slack_bot_token": "",
+  "slack_app_token": "",
 
-  "icourse_cookies": {
-    "NTESSTUDYSI": "YOUR_NTESSTUDYSI",
-    "STUDY_LIVE_LOGIN_INFO": "YOUR_LOGIN_INFO",
-    "ux": "YOUR_UX_COOKIE"
-  },
+  "_mcp_comment": "External MCP servers. Use telecom-agent add-mcp-server.",
+  "mcp_servers": {},
 
-  "_shuiyuan_comment": "水源社区 Discourse User API Key，通过授权流程获取，不会过期",
-  "shuiyuan_user_api_key": "YOUR_USER_API_KEY",
-  "shuiyuan_user_api_client_id": "YOUR_CLIENT_ID",
-
-  "_mcp_comment": "External MCP servers loaded by the agent. Add or edit entries manually, or use sjtu-agent add-mcp-server.",
-  "mcp_servers": {
-    "custom-example": {
-      "enabled": false,
-      "transport": "sse",
-      "url": "http://127.0.0.1:8765/sse"
-    }
-  },
-
-  "_skills_comment": "Prompt-only skills to load into the agent system prompt.",
-  "skills": {
-    "enabled": [],
-    "dirs": []
-  },
-
-  "_qq_comment": "QQ 官方机器人凭据（https://bot.q.qq.com）",
-  "qq_app_id": "",
-  "qq_app_secret": "",
-  "qq_allowed_user_ids": [],
-  "qq_enabled": true
+  "_skills_comment": "Prompt-only skills loaded into the agent system prompt.",
+  "skills": { "enabled": [], "dirs": [] }
 }
