@@ -751,3 +751,33 @@ git commit -m "test: green suite for multi-school login foundation + execution r
 - **Subagent-executability:** Tasks 1–7 are fully TDD/verifiable in the Playwright-less venv. Task 8 Step 3 is the only human-in-the-loop step (real creds + browser) — clearly marked USER-run.
 - **Import-safety:** Playwright imported lazily inside `login_school`; verified by Task 5 Step 4 / Task 8 Step 2 importing `campus.auth` without Playwright.
 - **Red lines:** no deletions this phase (login.py stays); credentials only in `.env` (never config.json / code); the live smoke uses the user's machine + creds, run by the user.
+
+---
+
+## Execution Record (2026-06-07)
+
+Executed via subagent-driven-development (one fresh subagent per task, spec + quality review between). All on branch `fork/telecom-agent`. Verification interpreter `.venv\Scripts\python.exe` (Python 3.12, no Playwright).
+
+**Commits (8):**
+- `a36bb50` feat: add multi-school School registry + ConfigStore accessors (T1)
+- `666f08a` refactor: add precise return types to ConfigStore school accessors (T1 review follow-up — `-> dict[str, School]` / `-> list[School]` via `TYPE_CHECKING` guard, keeping the runtime import cycle-free)
+- `091c5cd` feat: resolve per-school credentials from SCHOOL_<ID>_USERNAME/PASSWORD env (T2)
+- `6f39e2b` feat: per-school session + WS-token persistence under DATA_DIR/sessions (T3)
+- `fa75e95` feat: Moodle SSO-launch URL builder + WS-token parser (pure) (T4)
+- `9af67ae` feat: cerbère Playwright SSO login adapter + WS-token bootstrap (T5)
+- `aed1709` feat: route telecom-agent login to multi-school campus.auth (T6)
+- `b10d778` chore: example config/env for multi-school registry + per-school creds (T7)
+
+**Automated verification (T8 Steps 1–2b) — all green:**
+- Full suite: **72 passed** (56 Phase-1 baseline + 16 new).
+- Import smoke: `telecom_agent.campus.{auth,schools,session,launch}` + `cli` import with `playwright NOT in sys.modules` → lazy import confirmed.
+- CLI wiring: `telecom-agent login --help` shows `--school` / `--show`.
+- Config round-trip: the **example** `config.json` parses through `enabled_schools()` → `['telecom-paris']` with correct `saml_idp` + synapses URL.
+
+**Deviations / review outcomes:**
+- T1 code review requested `@property` conversion (codebase convention) — **rejected** by controller: the plan, the committed test (`store.schools()`), and T6 (`cfg.enabled_schools()`) all assume method-call semantics, and these do parsing work per call. Kept as methods (deliberate divergence). Added the typed return annotations the reviewer also flagged (commit `666f08a`).
+- T1 implementer renamed the `schools()` loop var `cfg`→`school_cfg` to avoid shadowing the module-level `cfg` singleton (good catch, kept).
+- T7 dropped the obsolete `moodle_token` placeholder from `config.example.json` (superseded by the SAML/SSO flow).
+- No `# TODO(phase2-smoke)` / launch-token fallback added — correctly gated on the live-smoke result per T5's note.
+
+**T8 Step 3 — live login smoke: PENDING (user-run).** Requires `pip install playwright && playwright install chromium` + real `SCHOOL_TELECOM_PARIS_USERNAME/PASSWORD` in the data-dir `.env`, then `telecom-agent login --school telecom-paris --show`. Outcome to record: did `ws_token` come back `set` or `EMPTY`, and which cookie domains were saved. If `EMPTY`, apply the T5 launch-token Location-header fallback and re-test. This record will be updated once the user reports the result.
