@@ -152,6 +152,12 @@ class ConfigStore:
         except (TypeError, ValueError):
             return []
 
+    # ── UI language ─────────────────────────────────────────────────────
+    @property
+    def language(self) -> str:
+        lang = str(self.get("language", "en")).strip().lower()
+        return lang if lang in ("en", "fr") else "en"
+
     # ── jAccount ────────────────────────────────────────────────────────
     @property
     def jaccount_username(self) -> str:
