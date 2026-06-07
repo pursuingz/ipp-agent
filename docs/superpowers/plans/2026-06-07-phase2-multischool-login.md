@@ -780,4 +780,11 @@ Executed via subagent-driven-development (one fresh subagent per task, spec + qu
 - T7 dropped the obsolete `moodle_token` placeholder from `config.example.json` (superseded by the SAML/SSO flow).
 - No `# TODO(phase2-smoke)` / launch-token fallback added — correctly gated on the live-smoke result per T5's note.
 
-**T8 Step 3 — live login smoke: PENDING (user-run).** Requires `pip install playwright && playwright install chromium` + real `SCHOOL_TELECOM_PARIS_USERNAME/PASSWORD` in the data-dir `.env`, then `telecom-agent login --school telecom-paris --show`. Outcome to record: did `ws_token` come back `set` or `EMPTY`, and which cookie domains were saved. If `EMPTY`, apply the T5 launch-token Location-header fallback and re-test. This record will be updated once the user reports the result.
+**T8 Step 3 — live login smoke: DONE (user-run, 2026-06-07).** Ran `telecom-agent login --school telecom-paris --show` with real creds.
+- **First run:** SSO login succeeded — cookies saved for all three domains (`cerbere.telecom-paris.fr`, `moodle.ip-paris.fr`, `synapses.telecom-paris.fr`), confirming the full cerbère→SAML→Moodle chain + best-effort SynapseS cookie seeding all work. But `ws_token=EMPTY` — exactly the anticipated T5 case: Chromium refuses to navigate to the custom `moodle://` scheme, so `page.url` never carries the token.
+- **Fallback applied (commit `42edf0d`):** replaced the page-navigation token grab with capturing launch.php's own HTTP response (`page.expect_response`) and reading `moodle://token=...` from its `Location` header. Added a failure-only diagnostic (status + has_location, no token printed).
+- **Second run:** `ws_token=set`. Verified `DATA_DIR/sessions/telecom-paris.json` holds a 32-char WS token + cookies for all three domains + `saved_at`. **Phase 2 end-to-end verified with a real account.**
+
+**Environment note:** the user's C: was full; Chromium was installed to default `%LOCALAPPDATA%\ms-playwright` after they freed space (an interim D: redirect via `PLAYWRIGHT_BROWSERS_PATH` was reverted). Playwright is now installed in the verification `.venv` (the only added dep beyond the curated set).
+
+## Phase 2 COMPLETE ✅ — all Definition-of-Done items met; live smoke captured a token. Ready for Phase 3 (Moodle DDL via the WS token).
