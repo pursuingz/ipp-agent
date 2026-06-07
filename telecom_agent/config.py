@@ -158,6 +158,18 @@ class ConfigStore:
         lang = str(self.get("language", "en")).strip().lower()
         return lang if lang in ("en", "fr") else "en"
 
+    # ── Multi-school registry ───────────────────────────────────────────
+    def schools(self) -> dict:
+        from telecom_agent.campus.schools import parse_school
+        raw = self.get("schools", {}) or {}
+        return {sid: parse_school(sid, school_cfg) for sid, school_cfg in raw.items()}
+
+    def enabled_schools(self) -> list:
+        return sorted(
+            (s for s in self.schools().values() if s.enabled),
+            key=lambda s: s.priority,
+        )
+
     # ── jAccount ────────────────────────────────────────────────────────
     @property
     def jaccount_username(self) -> str:
