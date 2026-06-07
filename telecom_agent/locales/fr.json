@@ -1,0 +1,6 @@
+{
+  "cli.ready": "Prêt. Tapez votre message.",
+  "cli.unknown_backend": "Backend inconnu : {name}",
+  "cli.no_api_key": "Aucune clé API LLM configurée. Lancez `telecom-agent setup`.",
+  "setup.choose_backend": "Choisissez un backend LLM (base_url + api_key + model compatibles OpenAI) :"
+}

@@ -25,6 +25,7 @@ include = ["telecom_agent", "telecom_agent.*"]
 
 [tool.setuptools.package-data]
 "telecom_agent.web" = ["static/*"]
+"telecom_agent" = ["locales/*.json"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
