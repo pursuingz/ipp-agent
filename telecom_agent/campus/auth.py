@@ -79,15 +79,30 @@ def login_school(school: School, *, headless: bool = True) -> dict:
             # some IdPs land on a different Moodle host; fall back to networkidle
             page.wait_for_load_state("networkidle")
 
-        # 3) bootstrap a Moodle WS token via the mobile launch endpoint
+        # 3) bootstrap a Moodle WS token via the mobile launch endpoint.
+        #    Chromium refuses to navigate to the custom moodle:// scheme, so a
+        #    page navigation never yields the token. Instead capture launch.php's
+        #    own HTTP response and read the moodle://token=... target from its
+        #    Location header (the redirect the browser cannot follow). The
+        #    request carries the context's authenticated MoodleSession cookie.
         launch = build_launch_url(school.moodle_base_url)
+        ws_token = ""
         try:
-            with page.expect_navigation(wait_until="commit", timeout=15000) as nav:
-                page.goto(launch, wait_until="commit")
-            final = nav.value.url if nav.value else page.url
-        except Exception:
-            final = page.url
-        ws_token = parse_launch_token(final)
+            with page.expect_response(
+                lambda r: "launch.php" in r.url, timeout=15000
+            ) as resp_info:
+                try:
+                    page.goto(launch, wait_until="commit", timeout=15000)
+                except Exception:
+                    pass  # moodle:// navigation aborts — expected; response already seen
+            resp = resp_info.value
+            ws_token = parse_launch_token(resp.headers.get("location", ""))
+            if not ws_token:
+                # diagnostic only (no token/secret): helps decide the next step
+                print(f"    debug: launch.php status={resp.status}, "
+                      f"has_location={'location' in resp.headers}")
+        except Exception as e:
+            print(f"    debug: launch token capture failed: {e}")
 
         # 4) seed the school's SynapseS session cookies (shared cerbère SSO)
         if school.synapses_base_url:
