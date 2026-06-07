@@ -19,12 +19,12 @@ except ImportError:
             return str(Path(base) / app_author / app_name)
         return str(Path(base) / app_name)
 
-APP_NAME = "sjtu-agent"
-APP_AUTHOR = "sjtu"
+APP_NAME = "telecom-agent"
+APP_AUTHOR = "telecom-agent"
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = PACKAGE_ROOT.parent
-DATA_DIR = Path(os.environ.get("telecom_agent_HOME", user_data_dir(APP_NAME)))
+DATA_DIR = Path(os.environ.get("TELECOM_AGENT_HOME", user_data_dir(APP_NAME)))
 LOG_DIR = DATA_DIR / "logs"
 ENV_PATH = DATA_DIR / ".env"
 
@@ -35,8 +35,8 @@ try:
 except ImportError:
     pass
 
-ASSIGNMENTS_DIR = Path(os.environ.get("SJTU_HOMEWORK_DIR", str(DATA_DIR / "assignments")))
-PAPERS_DIR = Path(os.environ.get("SJTU_PAPERS_DIR", str(DATA_DIR / "papers")))
+ASSIGNMENTS_DIR = Path(os.environ.get("TELECOM_HOMEWORK_DIR", str(DATA_DIR / "assignments")))
+PAPERS_DIR = Path(os.environ.get("TELECOM_PAPERS_DIR", str(DATA_DIR / "papers")))
 CONFIG_PATH = DATA_DIR / "config.json"
 AGENT_CONFIG_PATH = DATA_DIR / "agent_config.json"
 REMINDERS_PATH = DATA_DIR / "reminders.json"
@@ -126,9 +126,17 @@ def ensure_runtime_layout() -> None:
         ".schedule_cache.json": PROJECT_ROOT / ".schedule_cache.json",
     }
 
-    old_fallback_dir = Path.home() / "Library" / "Application Support" / "sjtu" / APP_NAME
+    old_fallback_dir = Path.home() / "Library" / "Application Support" / "sjtu" / "sjtu-agent"
     for name in list(legacy_runtime_files):
         legacy_runtime_files.setdefault(f"old::{name}", old_fallback_dir / name)
+
+    # 从旧 sjtu-agent 数据目录迁移（重命名为 telecom-agent 后保留历史数据）
+    legacy_sjtu_dir = Path(
+        os.environ.get("TELECOM_AGENT_LEGACY_SJTU_HOME", user_data_dir("sjtu-agent"))
+    )
+    for name in list(legacy_runtime_files):
+        target_name = name.split("::", 1)[-1]
+        legacy_runtime_files.setdefault(f"sjtu::{target_name}", legacy_sjtu_dir / target_name)
 
     for name, source in legacy_runtime_files.items():
         target_name = name.split("::", 1)[-1]
