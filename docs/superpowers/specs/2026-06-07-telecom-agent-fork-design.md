@@ -24,14 +24,14 @@ SJTU 耦合极深:约 1781 处引用,横跨 103 个文件。成体系而非零�
 ### 目标参数(已与用户确认)
 | 维度 | 决策 |
 |---|---|
-| 方向 | Fork 到单一学校(非通用框架) |
-| 目标校 | Télécom Paris |
+| 方向 | **Fork 到 IPP 多校**(School 注册表抽象,非单校焊死)—— 见 §7(2026-06-07 增补,取代本节单校假设) |
+| 目标校 | 主校 Télécom Paris + École Polytechnique;预留全部 5 所 IPP 成员校槽 |
 | 改名 | `telecom-agent`(包 `telecom_agent`,命令 `telecom-agent`,目录/env 前缀 `TELECOM_AGENT_*`) |
 | LLM | 多后端可配置(`base_url` + `api_key` + `model`) |
 | 保留模块 | DDL 聚合、作业 Agent、每日报告+提醒、Web UI+MCP |
 | Bot | Telegram(已有)+ Slack(新增);WhatsApp 缓一期(预留接口) |
 | 界面语言 | **英法双语切换**(`language: en\|fr`,运行时切换);专名保留原文,移除中文 |
-| 评分/学制 | /20 + ECTS、period/semester:**实现阶段抓包确认** |
+| 评分/学制 | **已确认**(抓包):按 `Période` 学段组织、`Coeff.` 加权、`Note finale`(/20)+ 转换分、`ECTS` —— 见 §7 |
 
 ---
 
@@ -201,8 +201,71 @@ bots/slack.py       # slack-bolt Socket Mode
 
 ---
 
-## 6. 待办的不确定性(实现前需用户配合抓包)
-1. Télécom Paris IdP 的 `idp=` 标识符 + 登录是否含 2FA
-2. Moodle 取数路 A(WS token)是否可行
-3. SynapseS 课表/成绩接口 + 是否与 Moodle 共享 SSO
-4. 评分制确认(/20 + ECTS)、学制确认(semester vs period)
+## 6. 待办的不确定性 —— 2026-06-07 抓包后状态
+
+1. ~~Télécom IdP `idp=` + 2FA~~ → **已解**:`idp=9db0de7988a4bf8cac68ddab968afc00`,SSO = cerbère,**无 2FA**(见 §7)
+2. ~~Moodle 路 A(WS token)可行性~~ → **已解**:`token.php` 密码路废(SAML-only `invalidlogin`);改 Playwright cerbère 登录 → `admin/tool/mobile/launch.php` 取 token(见 §7)
+3. ~~SynapseS 接口 + 是否共享 SSO~~ → **已解**:与 Moodle 共享 cerbère SSO;课表 `calendar/events-fc`(JSON)、成绩 `liste-notes/<id>`(HTML 表)已抓(见 §7)
+4. ~~评分/学制~~ → **已解**:`Période` 学段 + `Coeff.` + `Note finale`/20 + 转换分 + ECTS(见 §7)
+
+**剩余待抓(用到时再抓,非当前阻塞):** École Polytechnique 的 SSO 表单字段 + 其 Moodle `saml_idp` + SynapseS 地址;cerbère 密码页的表单 selector(Phase 2 实现时抓一次)。
+
+---
+
+## 7. 多校架构 + 抓包结论(2026-06-07 增补,取代前文单校假设)
+
+用户在 Phase 1 完成后提出:**跨多所 IPP 成员校都有课,需预留多校接口**。这推翻 §0/§1 的"单校 fork"前提与 §1 的"单校不必抽象"判断。以下为新的权威设计。
+
+### 7.1 用户实际拓扑(已确认)
+| 事实 | 内容 |
+|---|---|
+| 凭据 | **每校一套独立账号密码**(Télécom 一套、Polytechnique 一套…) |
+| SSO | 共用 **cerbère**(`cerbere.telecom-paris.fr`)作 Moodle IdP 入口;各校 IdP 不同,**无 2FA** |
+| Moodle 跨校 | **不跨校**:Télécom 账号登 `moodle.ip-paris.fr` 只见 Télécom 课;Polytechnique 课需 Polytechnique 账号单独登 |
+| SynapseS 跨校 | **不对称**:Télécom 账号能看 Télécom+Polytechnique 两校课/成绩;Polytechnique 账号只看自己 |
+| 当前选课 | Télécom + Polytechnique 两校;注册表预留 5 所(+ ENSTA / ENSAE / Télécom SudParis) |
+
+### 7.2 School 注册表(取代 §1 配置 Schema 的扁平 telecom_* 字段)
+每个"学校"是一个配置实体;登录 / Moodle / SynapseS 连接器**遍历已启用学校**,不焊死 Télécom。
+
+```json
+"schools": {
+  "telecom-paris": { "enabled": true, "priority": 1, "sso": "cerbere",
+                     "moodle":   { "base_url": "https://moodle.ip-paris.fr",
+                                   "saml_idp": "9db0de7988a4bf8cac68ddab968afc00" },
+                     "synapses": { "base_url": "https://synapses.telecom-paris.fr" } },
+  "polytechnique": { "enabled": true, "priority": 2, "sso": "<待抓>",
+                     "moodle":   { "base_url": "<待抓>", "saml_idp": "<待抓>" },
+                     "synapses": { "base_url": "<待抓>" } },
+  "ensta-paris":      { "enabled": false, "priority": 3 },
+  "ensae":            { "enabled": false, "priority": 4 },
+  "telecom-sudparis": { "enabled": false, "priority": 5 }
+}
+```
+
+- **凭据进 `.env`,按校命名**(密钥不进 config.json,守红线):`SCHOOL_TELECOM_PARIS_USERNAME/PASSWORD`、`SCHOOL_POLYTECHNIQUE_USERNAME/PASSWORD`…;`setup_wizard` 负责写入。
+- **`sso`** = 登录适配器标识:`cerbere` 对应一套 Playwright 表单 selector;各 IdP 一个小适配器。这就是现在被多校需求**正当化**的登录抽象(§1 曾以 YAGNI 否决,作废)。
+- **`priority`**(数字小=优先):跨校数据合并的冲突裁决依据。
+
+### 7.3 聚合语义:遍历 + 优先级去重(取代早先 `covers` 优化)
+Moodle DDL/作业、SynapseS 课表/成绩**一律**:遍历所有 `enabled` 且配了对应数据源的学校 → 各登各抓 → 合并 → 去重 → **冲突按 `priority` 高者胜**。
+- 去重键:成绩 = `Code UE` + `Période`;课表 = 标题 + 起止时间(或事件 id);Moodle 作业 = 课程 + 作业标题 + 截止。
+- 实例化到当前用户:Télécom SynapseS 本就返回两校数据,若同时启用 Polytechnique SynapseS 则 Polytechnique 课重复 → priority 留一份。用户也可关掉 Polytechnique 的 `synapses` 靠 Télécom 单源顶,设计两者皆支持。
+
+### 7.4 登录(`campus/auth.py`)—— 已确认方案
+- **token.php 密码路废**:带 `service=moodle_mobile_app` 仍返回 `invalidlogin`(账号是 SAML-only,本地无密码,密码在 cerbère)。
+- **方案**:Playwright 按 `school.sso` 驱动 IdP 登录(无 2FA 可全自动)→ 直打 `auth/saml2/login.php?idp=<saml_idp>&passive=off` 跳过选校页直达 cerbère → 拿 `MoodleSession`;再访问 `admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=<rand>&urlscheme=moodle` 截 `moodle://token=<base64>` 取 WS token。SynapseS 走同一 SSO 拿 `ENT-SESSION` + `TPTauth`。
+- 每校独立会话缓存;`ManualLoginRequired` 兜底保留。
+
+### 7.5 SynapseS 接口形状(`campus/synapses.py`)—— 已抓(base `synapses.telecom-paris.fr`)
+- 认证:cookie `ENT-SESSION` + `TPTauth`;请求头需 `x-requested-with: XMLHttpRequest`。
+- **课表**:`GET /calendar/events-fc?start=<ISO>&end=<ISO>&_=<ms>` → FullCalendar JSON 数组。字段 `title`/`start`/`end`/`type`/`typeCode`/`description`/`color`;教室在 `titleDetails`(HTML,`<div class="evthead">Salles</div>…`)里解析。
+- **成绩**:`GET /liste-notes/<id>`(referer `mon-dossier-pedagogique/<id2>`) → HTML 单表(thead/tbody ~22 行,12 列):`Code UE`/`Intitulé UE`/`Période`/`Domaine`/`État`/`Groupe`/`Coeff.`/`Note initiale`/`Note finale`(强调)/`Note finale transposée`/`ECTS`。BeautifulSoup 解析。
+- 待解:`<id>`/`<id2>` 是按学生的数字 id —— 实现时从登录后 `mon-dossier-pedagogique` 落地页抓链接推导。
+
+### 7.6 落地顺序(更新 §4 的 2–4)
+- **Phase 1 已完成**(2026-06-07,见 plan 的 Execution Record):改名 + i18n + LLM 默认 + 删 `get_shiyuan_api`。偏差:`news_aggregator`/`sjtu_templates` 经用户决定保留/缓到 Phase 5。
+- **Phase 2**:School 注册表 + ConfigStore 多校访问器 + `.env` 按校凭据 + 向导;`campus/auth.py` 通用登录(先实现 `cerbere` 适配器 + launch.php 取 token)。
+- **Phase 3**:`campus/moodle.py` Moodle DDL/作业,遍历学校(先 Télécom;Polytechnique Moodle 待抓 idp 后增量)。
+- **Phase 4**:`campus/synapses.py` 课表(JSON)+成绩(HTML),遍历学校 + priority 去重(先 Télécom 单源覆盖两校)。
+- Phase 5/6/7 不变(收尾+prompts / bots+Slack / web+向导+译文)。
