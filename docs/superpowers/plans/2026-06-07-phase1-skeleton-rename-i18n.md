@@ -738,3 +738,30 @@ git commit -m "test: fix/skip SJTU-coupled tests + green suite for telecom skele
 - **Placeholder scan:** no TBD/TODO; the `moodle_token`/`slack_*` keys in `config.example.json` are explicitly labelled as forward-declared schema, not Phase-1 work.
 - **Type/name consistency:** `i18n.t/set_language/get_language` used identically in T4 (def), T6 (setup prompt), T7 (cli). `ConfigStore.language` defined T5, used T7. `TELECOM_AGENT_HOME` consistent across T3/T9.
 - **Deferred-by-design:** `lark-oapi`/`qq-botpy` removal is gated on a grep check (T9 S3) to avoid breaking still-present Phase-5 scripts.
+
+---
+
+## Execution Record (2026-06-07, subagent-driven)
+
+All tasks executed on `fork/telecom-agent`. Final state: `pytest -q` → **56 passed**; `telecom-agent --version` → `telecom-agent 0.2.0-rc7`; `--lang fr doctor` runs; no `sjtu_agent` identifier remains in `*.py`/`*.toml`.
+
+**Commits (in order):**
+- `1c21b6f` T1 rename package dir
+- `9a7a09f` T2 imports `sjtu_agent`→`telecom_agent` (54 files)
+- `8b238bc` T3 runtime paths + legacy sjtu data migration
+- `934d963` T4 EN/FR i18n catalog
+- `3317189` T5 `ConfigStore.language`
+- `dd53fbe` T6 drop Zhiyuan/SJTU LLM default + generic OpenAI fallback
+- `93aa881` T7 `--lang` global flag
+- `a82bc5a` T8 (reduced) remove orphaned `get_shiyuan_api.py`
+- `1968ae4` T9 example config/env + deps
+- `a4a0c0f` T10 CLI prog name `sjtu-agent`→`telecom-agent`
+
+**Deviations from the written plan (user-approved):**
+1. **T8 scope reduced.** Plan deleted `news_aggregator/` + `sjtu_templates/` + `get_shiyuan_api.py`. User chose to **keep** `news_aggregator` (entire news feature, incl. `news_digest`, telegram `/news*`, `config.news_digest_config`, scheduler service) and **defer** `sjtu_templates/`. Only the truly-orphaned `get_shiyuan_api.py` was deleted. Reason for the templates deferral: `sjtu_templates/` is NOT fully independent — it's referenced by `telecom_agent/overleaf_client.py` and `scripts/feishu_bot.py`, both Phase-5 deletions. The plan's "fully-independent" label for `sjtu_templates` was wrong. → news cleanup + sjtu_templates/overleaf now belong to **Phase 5**.
+2. **T9 deps.** `lark-oapi`/`qq-botpy` kept (gate confirmed feishu/qq scripts still import them); only `slack-bolt` added — as the plan's own gate intended.
+3. **Extra fix (not a numbered task).** CLI `prog`/description carried the literal `sjtu-agent` display name, surfacing in `--version`/`--help`; renamed to `telecom-agent` to meet the DoD `--version` requirement (`a4a0c0f`).
+
+**Environment note:** repo had no `.venv`; default `python` was 3.9 (project needs ≥3.10) with no deps. Created project-local `.venv` (Python 3.12) and installed a curated runtime+pytest set via `pip install -e . --no-deps` for verification. Heavy/optional deps (playwright, browser-use, langchain, telebot, lark/qq, mcp, docx/fpdf/qrcode, slack-bolt) are NOT installed — Phase 1 verification doesn't exercise them.
+
+**DoD reconciliation:** the "deleted" bullet now reads, accurately: only `get_shiyuan_api` deleted in Phase 1; `news_aggregator` retained by user choice; `sjtu_templates` deferred to Phase 5. All other DoD bullets met.
