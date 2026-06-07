@@ -443,7 +443,7 @@ def _add_passthrough_parser(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="sjtu-agent", description="Deployable CLI for SJTU Agent.")
+    parser = argparse.ArgumentParser(prog="telecom-agent", description="Deployable CLI for Telecom Agent.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "--lang",
