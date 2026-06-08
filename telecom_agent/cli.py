@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 from telecom_agent import __version__
+from telecom_agent.campus.ddl import collect_ddls
+from telecom_agent.config import cfg
 from telecom_agent.paths import describe_runtime_paths
 from telecom_agent.scheduler import available_service_names, current_platform_name, install_daemons
 from telecom_agent.setup_wizard import register_setup_parser
@@ -275,7 +277,38 @@ def _cmd_login(args: argparse.Namespace) -> int:
 
 
 def _cmd_ddl(args: argparse.Namespace) -> int:
-    return _run_module("ddl_checker", args.script_args)
+    schools = cfg.enabled_schools()
+    if getattr(args, "school", None):
+        schools = [s for s in schools if s.id == args.school]
+        if not schools:
+            print(f"No enabled school with id '{args.school}'. "
+                  f"Check config.json 'schools'.")
+            return 1
+    if not schools:
+        print("No enabled schools configured. Add them under 'schools' in config.json.")
+        return 1
+
+    include_past = getattr(args, "all", False)
+    items = collect_ddls(schools=schools, include_past=include_past)
+
+    if not items:
+        if include_past:
+            print("No Moodle assignments found.")
+        else:
+            print("No upcoming Moodle deadlines.")
+        return 0
+
+    print(f"{'Due':<17}  {'St':2}  {'School':<12}  {'Course'} — Assignment")
+    print("-" * 70)
+    for item in items:
+        due_str = item["due"].strftime("%Y-%m-%d %H:%M")
+        mark = "✓" if item["submitted"] else " "
+        school = item["school"]
+        course = item["course"]
+        name = item["name"]
+        print(f"{due_str}  [{mark}]  {school:<12}  {course} — {name}")
+        print(f"    {item['url']}")
+    return 0
 
 
 def _cmd_daily_report(args: argparse.Namespace) -> int:
@@ -492,7 +525,10 @@ def build_parser() -> argparse.ArgumentParser:
     login_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
     login_p.add_argument("--show", action="store_true", help="run the browser headful (debug)")
     login_p.set_defaults(func=_cmd_login)
-    _add_passthrough_parser(subparsers, "ddl", "run the DDL checker report", _cmd_ddl)
+    ddl_p = subparsers.add_parser("ddl", help="aggregate Moodle assignment deadlines across enabled schools")
+    ddl_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
+    ddl_p.add_argument("--all", action="store_true", help="include past/already-due assignments")
+    ddl_p.set_defaults(func=_cmd_ddl)
     daily_rpt = subparsers.add_parser("daily-report", help="generate or send the daily report")
     daily_rpt.add_argument("--type", choices=["morning", "noon", "evening"],
                            default="evening", help="report type")
