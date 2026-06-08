@@ -1,0 +1,228 @@
+# Telecom Agent 使用指南（中文）
+
+面向 Télécom Paris / IP Paris 学生的校园助手命令行工具。它能跨学校聚合
+**作业截止（Moodle）**、**课表与成绩（SynapseS）**，并提供一个会调用这些能力的
+**LLM 对话助手**，以及 Telegram / 微信机器人。
+
+> 适用版本：`fork/telecom-agent` 分支，Phase 5。命令前缀统一为 `telecom-agent`。
+
+---
+
+## 1. 它能做什么
+
+| 能力 | 命令 | 数据来源 |
+|---|---|---|
+| 作业 DDL 聚合 | `telecom-agent ddl` | Moodle（IP Paris）作业 |
+| 课表 | `telecom-agent schedule` | SynapseS 日历 |
+| 成绩 | `telecom-agent grades` | SynapseS 成绩单 |
+| 对话助手 | `telecom-agent`（默认）或 `telecom-agent chat` | 上面三者 + 提醒/邮件/代码执行等 |
+| 机器人 | `telecom-agent telegram-bot` / `wechat-bot` | 同对话助手 |
+
+多学校设计：所有命令会**遍历所有已启用的学校**，DDL 取并集，课表/成绩按
+`priority`（数字小者优先）解决冲突。当前只有 `telecom-paris` 接入并实测，
+其余学校（polytechnique 等）为预留、默认禁用。
+
+---
+
+## 2. 快速开始（安装）
+
+需要 **Python ≥ 3.10**。安装脚本会创建 `.venv` 并以可编辑模式安装。
+
+```powershell
+# Windows
+powershell -ExecutionPolicy Bypass -File .\install\install.ps1
+```
+```bash
+# macOS / Linux
+bash install/install.sh
+```
+
+手动安装：
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install -e .
+```
+
+登录功能依赖 **Playwright + Chromium**（自动浏览器登录）。若安装脚本未装，手动补：
+```bash
+pip install playwright && python -m playwright install chromium
+```
+
+装好后随时用 `telecom-agent doctor` 查看运行时路径与配置状态。
+
+---
+
+## 3. 配置（三件事：LLM、学校、凭据）
+
+配置文件 `config.json` 与 `.env` 都放在**运行时数据目录**（`telecom-agent doctor`
+会打印具体路径；首次运行也会自动从项目根目录迁移）。可手动复制模板，或跑
+`telecom-agent setup` 向导。
+
+### 3.1 LLM 后端（对话助手必需）
+本工具**不自带** LLM，需你自己的 key。在 `.env` 里任选其一：
+```ini
+# OpenAI 或任意兼容 OpenAI 的接口
+OPENAI_API_KEY=sk-...
+# OPENAI_BASE_URL=https://api.openai.com/v1
+# OPENAI_MODEL=gpt-4o
+
+# 或者 Anthropic
+# ANTHROPIC_API_KEY=sk-ant-...
+```
+> 只跑 `ddl`/`schedule`/`grades`/`login` 不需要 LLM key；只有 `chat`/机器人才需要。
+
+### 3.2 学校注册表（`config.json`）
+`telecom-paris` 已预填好，开箱即用：
+```json
+"schools": {
+  "telecom-paris": {
+    "enabled": true, "priority": 1, "sso": "cerbere",
+    "moodle":   { "base_url": "https://moodle.ip-paris.fr",
+                  "saml_idp": "9db0de7988a4bf8cac68ddab968afc00" },
+    "synapses": { "base_url": "https://synapses.telecom-paris.fr",
+                  "saml_idp": "https://cerbere.telecom-paris.fr/saml2/idp" }
+  }
+}
+```
+要新增学校，照此结构填 `moodle.base_url` / `moodle.saml_idp` /
+`synapses.base_url` / `synapses.saml_idp`，并设 `enabled: true`。
+
+### 3.3 每校凭据（`.env`，永不进 git）
+key 形如 `SCHOOL_<学校ID大写、连字符转下划线>_USERNAME / _PASSWORD`：
+```ini
+SCHOOL_TELECOM_PARIS_USERNAME=你的_telecom_登录名
+SCHOOL_TELECOM_PARIS_PASSWORD=你的密码
+```
+> 凭据只存在本地 `.env`，不上传、不进日志、不进代码。
+
+---
+
+## 4. 登录（关键一步）
+
+```bash
+telecom-agent login --school telecom-paris
+# 不带 --school 则登录所有已启用学校
+```
+
+它用 Playwright 无头浏览器走一遍 **cerbère 单点登录**：填账号密码 → 自动点过
+SAML 属性释放同意页 → 抓取 **Moodle WS token**（给 ddl 用）→ 再走 SynapseS 的
+**Shibboleth 身份选择（WAYF）**，自动选中你学校的 IdP → 抓取 SynapseS 会话
+cookie（给 schedule/grades 用）。成功时会打印 `ws_token=set` 和三个 cookie 域名。
+
+**会话时效**：Moodle token 和 SynapseS cookie 都是会话级，**会过期**（通常数小时到一天）。
+任何命令报"未认证 / 需要登录"时，重跑一次 `telecom-agent login` 即可。
+
+---
+
+## 5. 日常命令
+
+### 5.1 作业 DDL — `ddl`
+```bash
+telecom-agent ddl                 # 仅未来未截止的作业，按时间升序
+telecom-agent ddl --all           # 含已截止/历史作业
+telecom-agent ddl --school telecom-paris   # 只看某校
+```
+输出示例（`✓` = 已提交）：
+```
+Due                St  School        Course — Assignment
+----------------------------------------------------------------------
+2026-03-14 17:00  [✓]  telecom-paris  CSC_4IG05 — Milestone 1
+    https://moodle.ip-paris.fr/mod/assign/view.php?id=302867
+```
+
+### 5.2 课表 — `schedule`
+```bash
+telecom-agent schedule                          # 本周（周一至周日）
+telecom-agent schedule --from 2025-09-15 --to 2025-09-19   # 指定日期范围
+telecom-agent schedule --school telecom-paris
+```
+输出示例（无教室的活动显示 `—`）：
+```
+When                      Room              School        Course
+Mon 15 Sep 08:30–10:00    4B01 TP INFRES    telecom-paris  Introduction to computer graphics  (Cours magistral)
+```
+
+### 5.3 成绩 — `grades`
+```bash
+telecom-agent grades
+telecom-agent grades --school telecom-paris
+```
+按"代码 / 学期 / 系数 / 成绩 / ECTS / 学校 / 课程"成表展示；未出分的课程成绩列留空。
+
+---
+
+## 6. 与助手对话
+
+```bash
+telecom-agent          # 默认进入对话；等同 telecom-agent chat
+```
+助手是英文系统提示词、**语言自适应**：你用中文/法文/英文提问，它就用同一种语言回答。
+它能调用的工具包括：`get_ddls` / `get_schedule` / `get_grades`（即上面三条命令的数据）、
+提醒事项、邮件（发信前必定先给你看草稿确认）、本地作业文件读取/解析、执行 Python、
+抓网页、以及 MCP / 技能扩展。
+
+> 若助手说数据为空且疑似登录过期，按它提示重跑 `telecom-agent login` 后再问。
+
+---
+
+## 7. 语言切换（en / fr / zh）
+
+```bash
+telecom-agent --lang zh ddl       # 临时指定本次语言
+```
+或在 `config.json` 设 `"language": "zh"` 作为默认。
+
+> 说明：目前**界面文案三语为"地基"阶段**——语言开关、对话助手的语言自适应已可用；
+> setup 向导、web 配置页等大块界面的逐句三语翻译会在后续 i18n 阶段补齐。
+
+---
+
+## 8. 机器人
+
+保留 **Telegram** 与 **微信** 两种（飞书 / QQ 已下线）。功能与终端对话一致。
+
+```bash
+telecom-agent telegram-bot        # 启动 Telegram 机器人（长轮询）
+telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录）
+```
+配置方式：在对话里说"接入 Telegram / 接入微信"，助手会引导你拿 token / 扫码。
+需要后台常驻可用 `telecom-agent install-daemons` 安装守护进程。
+
+---
+
+## 9. 其他命令
+
+| 命令 | 作用 |
+|---|---|
+| `telecom-agent doctor` | 打印运行时路径与配置状态（排查首选） |
+| `telecom-agent setup` | 交互式配置向导 |
+| `telecom-agent web` | 本地 web 配置界面（localhost:7860） |
+| `telecom-agent update` | git pull + 重新安装 |
+| `telecom-agent mcp` | 启动 MCP server（供其他 AI agent 调用） |
+| `telecom-agent add-mcp-server` / `add-skill` / `list-skills` / `manage-skill` | 扩展工具与技能 |
+
+---
+
+## 10. 故障排查
+
+- **`ddl` 没结果 / 提示需要登录** → 多半是 Moodle token 过期或上次登录没抓到 token。
+  重跑 `telecom-agent login --school telecom-paris`，确认输出是 `ws_token=set`。
+- **`schedule` / `grades` 报未认证** → SynapseS cookie 过期，同样重新 `login`。
+- **登录卡住 / 报错找不到登录框** → 可能学校 SSO 页面有变，或需要先 `python -m
+  playwright install chromium`。
+- **Windows 控制台中文/法文重音乱码或报 `gbk` 编码错** → 本工具启动时已强制
+  stdout/stderr 用 UTF-8；若仍异常，可在 PowerShell 里设 `$env:PYTHONIOENCODING="utf-8"`。
+- **`python` 版本太低** → 需 ≥3.10；务必用安装脚本建的 `.venv` 里的解释器。
+- 凭据/token/成绩等敏感信息**不会**进日志或 git；`.env`、`config.json`、会话文件均被忽略提交。
+
+---
+
+## 11. 当前范围与已知限制
+
+- **实测仅 telecom-paris**：多校架构已就绪，但只有 telecom-paris 真账号验证过；
+  polytechnique 等学校的 SSO/门户尚未接入。
+- **三语 = 地基**：开关与助手语言自适应可用，全界面逐句翻译待后续阶段。
+- **已下线（文件仍在仓库、仅断开接线）**：飞书 / QQ 机器人、news_aggregator、
+  SJTU 论文模板、overleaf 客户端、邮件/新闻/水源监控。
+- 后续计划：Slack 机器人、全界面三语、tools.py 拆分、更多学校接入。
