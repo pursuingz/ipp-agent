@@ -331,36 +331,12 @@ def _print_setup_status(status: dict) -> None:
         agent_detail = f"{agent_status['model']} @ {agent_status['base_url']}"
     _print_check("LLM config", bool(agent_status.get("configured")), str(agent_detail))
     _print_check("config.json", status["config_file_exists"], str(CONFIG_PATH))
-    _print_check("jAccount credentials", status["jaccount"]["has_credentials"], str(ENV_PATH))
-    _print_check("Canvas token", status["canvas"]["has_token"], status["canvas"]["settings_url"])
-    _print_check("AI 好课 (aihaoke) cookies", status["aihaoke"]["has_cookies"])
-    _print_check("物理实验 (phycai) cookies", status["phycai"]["has_cookies"])
-    _print_check("中国大学 MOOC (icourse) credentials", status["icourse"]["has_credentials"])
-    _print_check("中国大学 MOOC (icourse) cookies", status["icourse"]["has_cookies"])
-    _print_check(
-        "shuiyuan access",
-        status["shuiyuan"]["has_api_key"] or status["shuiyuan"]["has_cookies"],
-        "API key or session cookie",
-    )
 
 
 def _build_recommendations(status: dict) -> list[str]:
     recommendations: list[str] = []
     if not status["agent"]["configured"]:
-        recommendations.append(f"Add your LLM API settings in {AGENT_CONFIG_PATH} or rerun sjtu-agent setup.")
-    if not status["jaccount"]["has_credentials"]:
-        recommendations.append(f"Add jAccount credentials in {ENV_PATH} or rerun sjtu-agent setup.")
-    if not status["canvas"]["has_token"]:
-        if status["canvas"].get("can_auto_fetch"):
-            recommendations.append("Canvas token can be auto-created now; rerun sjtu-agent setup and it will try automatically.")
-        else:
-            recommendations.append(
-                f"Generate a Canvas token at {status['canvas']['settings_url']} and save it with sjtu-agent setup."
-            )
-    if not status["aihaoke"]["has_cookies"] or not status["phycai"]["has_cookies"] or not status["icourse"]["has_cookies"]:
-        recommendations.append("Log into the teaching sites in Chrome, then rerun sjtu-agent setup or sjtu-agent setup-config.")
-    if not (status["shuiyuan"]["has_api_key"] or status["shuiyuan"]["has_cookies"]):
-        recommendations.append("Optional: set up Shuiyuan later from the chat agent if you need forum search.")
+        recommendations.append(f"Add your LLM API settings in {AGENT_CONFIG_PATH} or rerun telecom-agent setup.")
     return recommendations
 
 
@@ -685,22 +661,15 @@ class SetupConversation:
         return intent
 
     def next_step(self, status: dict, chromium_status: dict[str, object]) -> str | None:
+        # Télécom fork: setup only configures the LLM and installs Playwright
+        # (needed by `telecom-agent login`). Campus login / DDL / schedule /
+        # grades are handled by the separate `telecom-agent login` + campus
+        # commands, so the old SJTU steps (jAccount / MOOC / Canvas / cookies /
+        # launchd) are no longer routed here. Their handlers remain on disk.
         if not status["agent"]["configured"] and "agent" not in self.skipped_steps:
             return "agent"
         if not chromium_status["ok"] and not self.args.skip_playwright_install and "playwright" not in self.skipped_steps:
             return "playwright"
-        if not self.args.skip_credential_prompts and not status["jaccount"]["has_credentials"] and "jaccount" not in self.skipped_steps:
-            return "jaccount"
-        if not self.args.skip_credential_prompts and not status["icourse"]["has_credentials"] and "mooc" not in self.skipped_steps:
-            return "mooc"
-        if not self.args.skip_credential_prompts and not status["canvas"]["has_token"] and "canvas" not in self.skipped_steps:
-            return "canvas"
-        if not self.args.skip_cookie_import and _needs_cookie_import(status) and "cookies" not in self.skipped_steps:
-            return "cookies"
-        if not self.args.skip_launchd and sys.platform == "darwin" and _ready_for_daemons(status):
-            launchd_info = _launchd_state(self.args)
-            if not launchd_info["all_present"] and "launchd" not in self.skipped_steps:
-                return "launchd"
         return None
 
     def handle_agent(self, status: dict) -> bool:
@@ -1012,17 +981,17 @@ class SetupConversation:
             for item in recommendations:
                 print(f"- {item}")
         else:
-            self.say("核心配置已经齐了，你现在可以直接开始使用。")
+            self.say("核心配置已经齐了。校园平台（作业 / 课表 / 成绩）用 telecom-agent login 登录后即可使用。")
 
         if not status["agent"]["configured"]:
-            self.say(f"模型 API 还没配好，所以这次还不能直接启动智能体。配好后直接运行 sjtu-agent 就能进入主对话。")
-            self.say("如果以后想重新检查环境，直接运行 sjtu-agent setup 或 sjtu-agent doctor。")
+            self.say(f"模型 API 还没配好，所以这次还不能直接启动智能体。配好后直接运行 telecom-agent 就能进入主对话。")
+            self.say("如果以后想重新检查环境，直接运行 telecom-agent setup 或 telecom-agent doctor。")
             return 0
 
         if recommendations:
-            self.say("虽然还有一些校园平台配置可以继续补，但智能体已经可以启动了。")
+            self.say("基础配置已就绪，智能体可以启动了。")
 
-        self.say("如果你愿意，我现在就直接启动 SJTU Agent 主对话。你也可以先结束 setup，之后手动运行 sjtu-agent。")
+        self.say("如果你愿意，我现在就直接启动 Telecom Agent 主对话。你也可以先结束 setup，之后手动运行 telecom-agent。")
         self.say("你可以回复继续启动，或者回复 skip 先结束 setup。")
         while True:
             raw = self.prompt()
@@ -1033,15 +1002,15 @@ class SetupConversation:
                 if intent == "quit":
                     self.quit_setup()
                     return 0
-                self.say("好的，这次 setup 到这里结束。之后你随时可以直接运行 sjtu-agent。")
-                self.say("如果以后想重新检查环境，直接运行 sjtu-agent setup 或 sjtu-agent doctor。")
+                self.say("好的，这次 setup 到这里结束。之后你随时可以直接运行 telecom-agent。")
+                self.say("如果以后想重新检查环境，直接运行 telecom-agent setup 或 telecom-agent doctor。")
                 return 0
             if intent in {"yes", "empty"}:
                 return self.launch_main_agent()
             self.say("你可以回复继续启动，或者回复 skip 先结束 setup。")
 
     def launch_main_agent(self) -> int:
-        self.say("正在启动 SJTU Agent 主对话。之后你可以直接描述需求，或者输入 /help 查看命令。")
+        self.say("正在启动 Telecom Agent 主对话。之后你可以直接描述需求，或者输入 /help 查看命令。")
         old_argv = sys.argv[:]
         sys.argv = ["agent"]
         try:
@@ -1055,7 +1024,7 @@ class SetupConversation:
             sys.argv = old_argv
 
     def run(self) -> int:
-        self.say("我是 SJTU Agent 的 setup assistant。我会先把模型 API 配好，再按缺口一步一步带你完成校园平台配置。")
+        self.say("我是 Telecom Agent 的 setup assistant。我会帮你配好驱动 agent 的大模型 API，并确保 Playwright（校园登录要用）就绪。")
         self.say("过程中你可以随时输入 status、help、skip 或 quit。")
         _print_runtime_summary()
 
