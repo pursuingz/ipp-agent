@@ -81,14 +81,6 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "setup_shuiyuan",
-            "description": "交互式授权水源社区 Discourse User API Key。会自动打开浏览器，用户在页面点击授权后自动完成，无需手动操作。用户说'配置水源'/'授权水源'/'设置水源'时调用。",
-            "parameters": {"type": "object", "properties": {}, "required": []},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "add_mcp_server",
             "description": (
                 "Register a custom external MCP server in config.json. "
@@ -207,125 +199,6 @@ TOOLS = [
                     "name": {"type": "string", "description": "Skill name / directory id."},
                 },
                 "required": ["action", "name"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "setup_course_community",
-            "description": (
-                "登录选课社区 course.sjtu.plus 并保存 session cookie（首选邮箱密码登录端点）。"
-                "默认会用 jAccount 用户名拼出 <user>@sjtu.edu.cn 作为账号，密码默认复用 jAccount 密码"
-                "（很多用户两者一致）。若不一致，用 password 参数显式传入站内密码。"
-                "首次调用建议不传参数直接尝试；若返回 401/403 说明密码不一致，再向用户索取站内密码。"
-                "用户说『配置选课社区』『授权选课社区』『登录 course.sjtu.plus』时调用。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "username": {"type": "string", "description": "course.sjtu.plus 用户名（一般是 jAccount 用户名）"},
-                    "password": {"type": "string", "description": "course.sjtu.plus 站内密码（**不是** jAccount 密码）"},
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "search_courses",
-            "description": (
-                "在选课社区 course.sjtu.plus 搜索课程，返回候选课程列表（id/课名/老师/评分/评价数）。"
-                "用户问『XX 课怎么样』『XX 老师的 XX 课口碑如何』『推荐选什么课』『XX 课难不难』等选课/课评相关问题时优先调用此工具，"
-                "再用 get_course_detail 读取详情和评价。比 search_campus 更专门、信息更结构化。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string", "description": "搜索关键词，可以是课程名、老师名、课程代码"},
-                    "page_size": {"type": "integer", "description": "返回结果数，默认 8，最大 20"},
-                },
-                "required": ["query"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_course_detail",
-            "description": (
-                "查看 course.sjtu.plus 上某门课的详情和最新若干条学生评价。"
-                "通常在 search_courses 拿到 course_id 后调用，用来回答『这门课具体咋样』『有什么真实评价』。"
-                "**禁止编造评价内容**：用户想了解课程口碑必须用此工具读取真实评价。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "course_id": {"type": "integer", "description": "课程 id（来自 search_courses 结果）"},
-                    "max_reviews": {"type": "integer", "description": "最多返回多少条评价，默认 10，最大 20"},
-                },
-                "required": ["course_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "setup_canvas",
-            "description": "配置 Canvas API Token。优先在具备 jAccount 凭据和 Playwright 时尝试自动创建并保存 token；如果自动流程失败，再回退到手动引导。用户说'配置Canvas'/'设置Canvas'/'Canvas token 不会弄'时调用。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "open_browser": {
-                        "type": "boolean",
-                        "description": "是否尝试打开 Canvas 设置页，默认 true"
-                    },
-                    "auto_create": {
-                        "type": "boolean",
-                        "description": "是否尝试通过 Playwright 自动创建并保存 Canvas token，默认 false"
-                    },
-                    "token_purpose": {
-                        "type": "string",
-                        "description": "自动创建 token 时填写的用途，默认 SJTU Agent"
-                    }
-                },
-                "required": []
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "save_credentials",
-            "description": "将用户提供的账号凭证保存到本地 .env 和 config.json，仅传入已提供的字段。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "jaccount_username": {"type": "string", "description": "交大 jAccount 用户名（用于 AI 好课（aihaoke）和物理实验）"},
-                    "jaccount_password": {"type": "string", "description": "交大 jAccount 密码"},
-                    "canvas_token":      {"type": "string", "description": "Canvas API Token"},
-                    "mooc_username":     {"type": "string", "description": "中国大学MOOC 手机号"},
-                    "mooc_password":     {"type": "string", "description": "中国大学MOOC 密码"},
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "login_platform",
-            "description": "为指定平台执行 Playwright 自动登录，刷新 Cookie。保存凭证后调用此工具验证。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "platform": {
-                        "type": "string",
-                        "enum": ["aihaoke", "phycai", "icourse"],
-                    },
-                },
-                "required": ["platform"],
             },
         },
     },
@@ -459,160 +332,6 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "download_assignments",
-            "description": (
-                "下载近期作业材料（Canvas 题目说明/附件 + AI 好课（aihaoke）作业页面截图/附件），"
-                "保存到本地 assignments/ 目录。返回每个作业的保存路径。"
-                "用户说「下载作业」「帮我把题目下载下来」时调用。"
-                "默认只下载近期作业；如果上下文里已经明确提到某门课或某个作业，必须传过滤条件，避免扫全平台。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "skip_canvas":  {"type": "boolean", "description": "跳过 Canvas，默认 false"},
-                    "skip_aihaoke": {"type": "boolean", "description": "跳过 AI 好课（aihaoke），默认 false"},
-                    "course_filter": {
-                        "type": "string",
-                        "description": "只下载名称包含此字符串的课程。上下文已明确课程时必须填写",
-                    },
-                    "assignment_filter": {
-                        "type": "string",
-                        "description": "只下载名称包含此字符串的作业。上下文已明确作业名时必须填写",
-                    },
-                    "due_within_days": {
-                        "type": "integer",
-                        "description": "只下载未来多少天内截止的作业，默认 7。若用户明确要求全部长期作业，可设更大值",
-                    },
-                    "output_dir": {
-                        "type": "string",
-                        "description": "保存目录，默认 ./assignments",
-                    },
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "list_canvas_assignments",
-            "description": (
-                "列出 Canvas 上允许文件提交（online_upload）的作业，含课程ID、作业ID。"
-                "用户想提交作业但没有提供 course_id/assignment_id 时，先调此工具让用户确认目标作业。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "course_filter": {
-                        "type": "string",
-                        "description": "只列出名称包含此字符串的课程，留空则列全部",
-                    },
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "submit_canvas_assignment",
-            "description": (
-                "将本地文件上传并提交到 Canvas 指定作业。"
-                "必须先知道 course_id 和 assignment_id（可先调 list_canvas_assignments 获取）。"
-                "用户把 PDF/文件拖入终端后得到路径，说'帮我提交这个文件'时调用。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "本地文件的绝对路径，如 /Users/xxx/hw1.pdf",
-                    },
-                    "course_id": {
-                        "type": "integer",
-                        "description": "Canvas 课程 ID（从 list_canvas_assignments 获取）",
-                    },
-                    "assignment_id": {
-                        "type": "integer",
-                        "description": "Canvas 作业 ID（从 list_canvas_assignments 获取）",
-                    },
-                    "comment": {
-                        "type": "string",
-                        "description": "可选：提交时附加的文字备注",
-                    },
-                },
-                "required": ["file_path", "course_id", "assignment_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "search_campus",
-            "description": (
-                "搜索交大校园相关网站的内容。"
-                "支持：jwc（教务处通知公告）、shuiyuan（水源社区论坛帖子）、dyweb（传承·交大课程资料）。"
-                "重要：若用户明确指定了某个网站（如'水源'、'教务处'、'传承'），"
-                "必须在 sites 中只填该网站，不得多填其他网站。"
-                "只有用户未指定网站时才搜全部。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "搜索关键词，如「期末考试」「选课」「转专业」",
-                    },
-                    "sites": {
-                        "type": "array",
-                        "items": {"type": "string", "enum": ["jwc", "shuiyuan", "dyweb"]},
-                        "description": (
-                            "要搜索的网站。"
-                            "用户说'水源/水源社区/bbs'→必须只填[\"shuiyuan\"]；"
-                            "用户说'教务处/jwc'→必须只填[\"jwc\"]；"
-                            "用户说'传承/dyweb'→必须只填[\"dyweb\"]；"
-                            "用户未指定平台→不传此参数，搜全部。"
-                            "绝对不能在用户只要水源时多加jwc或dyweb。"
-                        ),
-                    },
-                    "max_results": {
-                        "type": "integer",
-                        "description": "每个网站最多返回几条结果，默认 6",
-                    },
-                },
-                "required": ["query"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "read_shuiyuan_topic",
-            "description": (
-                "读取水源社区某个具体帖子的完整内容（含原帖正文和所有回复）。"
-                "当用户在 search_campus 搜索到水源帖子后想看具体内容，"
-                "或用户直接给出水源帖子 URL / topic id 说「看看这个帖子都讨论了什么」时调用。"
-                "**禁止编造帖子内容**：想了解某帖子讨论就必须用此工具读取，不得凭标题/摘要臆测。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "topic": {
-                        "type": "string",
-                        "description": "水源帖子 URL（如 https://shuiyuan.sjtu.edu.cn/t/topic/471260）或 topic id（如 471260）",
-                    },
-                    "max_posts": {
-                        "type": "integer",
-                        "description": "最多返回前多少楼（含主楼），默认 30",
-                    },
-                },
-                "required": ["topic"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "get_schedule",
             "description": (
                 "SynapseS class schedule (timetable) across the user's enabled schools. "
@@ -646,92 +365,6 @@ TOOLS = [
             "name": "get_grades",
             "description": "SynapseS grades across the user's enabled schools: per-course code, title, period, coefficient, mark and ECTS. Some courses may have no mark yet (not graded).",
             "parameters": {"type": "object", "properties": {}, "required": []},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "browse_mysjtu",
-            "description": (
-                "在浏览器中自动操作 my.sjtu.edu.cn 完成查询或业务办理。"
-                "适用于：查成绩、查绩点、查奖学金、查培养方案、办理注册手续、预约校车班车、办理各类申请等。"
-                "不适用于：课表（用 get_schedule）、DDL（用 get_ddls）、搜索（用 search_campus）。"
-                "遇到需要点击、填表、导航的情况也可以用，通过 action 参数传入操作指令。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "task": {
-                        "type": "string",
-                        "description": "要完成的任务，用自然语言描述，例如「查看本学期所有课程成绩」「预约明天去徐汇的班车」",
-                    },
-                    "start_url": {
-                        "type": "string",
-                        "description": "起始 URL，默认 https://my.sjtu.edu.cn，可指定具体子页面加快速度",
-                    },
-                    "action": {
-                        "type": "string",
-                        "description": (
-                            "可选的具体操作指令（在上一次 browse_mysjtu 返回页面内容后用）。"
-                            "格式：'click:文本' 点击包含该文本的链接/按钮；"
-                            "'goto:URL' 直接跳转；"
-                            "'search:关键词' 在搜索框输入并搜索。"
-                            "留空则只读取当前/起始页面内容。"
-                        ),
-                    },
-                },
-                "required": ["task"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "refresh_mysjtu_catalog",
-            "description": (
-                "爬取 my.sjtu.edu.cn 所有分类和服务，建立本地缓存供后续快速查找。"
-                "首次使用 browse_mysjtu 前可先调用一次，以后每隔数周刷新一次即可。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "query_grades",
-            "description": (
-                "直接从教学信息服务网 (i.sjtu.edu.cn) 查询学生成绩和绩点，自动完成 jAccount SSO。"
-                "用户说「查成绩」「上学期成绩」「查绩点」「GPA」「看看我的成绩」「本学年成绩」等时调用。"
-                "比 browse_mysjtu 更快更准，直接返回结构化的成绩列表和加权绩点。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "year": {
-                        "type": "string",
-                        "description": (
-                            "学年起始年份，如 '2025' 表示 2025-2026 学年。"
-                            "不传或空字符串=查全部学年。"
-                            "'上学年'/'去年'→当前年份减1；"
-                            "'本学年'/'今年'→当前年份（如 2025）。"
-                        ),
-                    },
-                    "semester": {
-                        "type": "string",
-                        "enum": ["", "1", "2", "3"],
-                        "description": (
-                            "'1'=第1学期(秋季/上学期)，'2'=第2学期(春季/下学期)，"
-                            "'3'=第3学期(夏季)，''=全部学期。"
-                            "用户说'上学期'→通常是'1'（秋季学期）；'下学期'→'2'；不指定→''。"
-                        ),
-                    },
-                },
-                "required": [],
-            },
         },
     },
     {
@@ -5188,37 +4821,22 @@ def run_tool(name: str, args: dict) -> str:
             from telecom_agent.extensions.mcp_client import call_tool
             return call_tool(name, args or {})
         if   name == "check_setup":         r = tool_check_setup()
-        elif name == "save_credentials":    r = tool_save_credentials(**args)
-        elif name == "setup_canvas":        r = tool_setup_canvas(**args)
-        elif name == "login_platform":      r = tool_login_platform(args["platform"])
         elif name == "get_ddls":            r = tool_get_ddls(**args)
         elif name == "get_grades":          r = tool_get_grades()
-        elif name == "download_assignments":r = tool_download_assignments(**args)
         elif name == "list_assignment_files": r = tool_list_assignment_files(**args)
         elif name == "read_assignment_file":  r = tool_read_assignment_file(**args)
         elif name == "parse_local_file":      r = tool_parse_local_file(**args)
         elif name == "parse_local_files":     r = tool_parse_local_files(**args)
         elif name == "install_parse_backend": r = tool_install_parse_backend(**args)
-        elif name == "search_campus":         r = tool_search_campus(**args)
-        elif name == "read_shuiyuan_topic":   r = tool_read_shuiyuan_topic(**args)
         elif name == "get_schedule":          r = tool_get_schedule(**args)
-        elif name == "setup_shuiyuan":        r = tool_setup_shuiyuan()
         elif name == "add_mcp_server":        r = tool_add_mcp_server(**args)
         elif name == "add_skill":             r = tool_add_skill(**args)
         elif name == "create_skill":          r = tool_create_skill(**args)
         elif name == "list_skills":           r = tool_list_skills(**args)
         elif name == "manage_skill":          r = tool_manage_skill(**args)
-        elif name == "setup_course_community": r = tool_setup_course_community(**args)
-        elif name == "search_courses":        r = tool_search_courses(**args)
-        elif name == "get_course_detail":     r = tool_get_course_detail(**args)
-        elif name == "browse_mysjtu":         r = tool_browse_mysjtu(**args)
-        elif name == "refresh_mysjtu_catalog": r = tool_refresh_mysjtu_catalog()
-        elif name == "query_grades":            r = tool_query_grades(**args)
         elif name == "add_reminder":            r = tool_add_reminder(**args)
         elif name == "list_reminders":          r = tool_list_reminders()
         elif name == "remove_reminder":         r = tool_remove_reminder(**args)
-        elif name == "list_canvas_assignments":  r = tool_list_canvas_assignments(**args)
-        elif name == "submit_canvas_assignment": r = tool_submit_canvas_assignment(**args)
         elif name == "read_emails":              r = tool_read_emails(**args)
         elif name == "search_emails":            r = tool_search_emails(**args)
         elif name == "send_email":               r = tool_send_email(**args)
@@ -5233,7 +4851,7 @@ def run_tool(name: str, args: dict) -> str:
         elif name == "qq_add_user":              r = tool_qq_add_user(**args)
         elif name == "qq_list_users":            r = tool_qq_list_users()
         elif name == "qq_remove_user":           r = tool_qq_remove_user(**args)
-        else:                               r = {"error": f"未知工具: {name}"}
+        else:                               r = {"error": f"unknown tool: {name}"}
     except Exception as e:
         r = {"error": str(e)}
     return json.dumps(r, ensure_ascii=False)
