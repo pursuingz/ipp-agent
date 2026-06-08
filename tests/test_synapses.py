@@ -15,17 +15,25 @@ from telecom_agent.campus.synapses import (
     SynapsesAuthError,
     SynapsesError,
     _synapses_get,
+    discover_dossier_ids,
     parse_events,
+    parse_grades,
+    synapses_grades,
     synapses_schedule,
 )
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "synapses_events.json"
+GRADES_FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "synapses_grades.html"
 BASE_URL = "https://synapses.telecom-paris.fr"
 COOKIES = {"ENT-SESSION": "fake-session", "TPTauth": "fake-tpt"}
 
 
 def _load_fixture() -> list:
     return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+def _load_grades_html() -> str:
+    return GRADES_FIXTURE.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -248,6 +256,33 @@ def test_synapses_get_no_referer_header_when_omitted(monkeypatch):
     assert "Referer" not in captured["kwargs"]["headers"]
 
 
+def test_synapses_get_xhr_default_true_includes_header(monkeypatch):
+    captured = {}
+
+    def fake_get(url, **kwargs):
+        captured["kwargs"] = kwargs
+        return _FakeResponse(200)
+
+    monkeypatch.setattr("telecom_agent.campus.synapses.requests.get", fake_get)
+    _synapses_get(BASE_URL, COOKIES, "/liste-notes/1")
+    assert captured["kwargs"]["headers"]["x-requested-with"] == "XMLHttpRequest"
+
+
+def test_synapses_get_xhr_false_omits_header(monkeypatch):
+    captured = {}
+
+    def fake_get(url, **kwargs):
+        captured["kwargs"] = kwargs
+        return _FakeResponse(200)
+
+    monkeypatch.setattr("telecom_agent.campus.synapses.requests.get", fake_get)
+    _synapses_get(BASE_URL, COOKIES, "/", xhr=False)
+    headers = {k.lower() for k in captured["kwargs"]["headers"]}
+    assert "x-requested-with" not in headers
+    # user-agent is still present
+    assert "user-agent" in headers
+
+
 # ---------------------------------------------------------------------------
 # synapses_schedule — monkeypatched _synapses_get (no real network)
 # ---------------------------------------------------------------------------
@@ -403,3 +438,234 @@ def test_synapses_schedule_non_json_body_raises_synapses_error(monkeypatch):
             start=datetime(2025, 9, 15).date(),
             end=datetime(2025, 9, 21).date(),
         )
+
+
+# ---------------------------------------------------------------------------
+# parse_grades — pure parser against the synthetic fixture
+# ---------------------------------------------------------------------------
+
+def test_parse_grades_count_only_real_ue_rows():
+    """Sections + recap + empty-code rows are skipped; 2 real UE rows remain."""
+    grades = parse_grades(_load_grades_html())
+    assert len(grades) == 2
+
+
+def test_parse_grades_contract_keys():
+    grades = parse_grades(_load_grades_html())
+    expected = {
+        "platform", "code", "title", "period", "domain", "state",
+        "coeff", "note_initial", "note", "note_transposed", "ects",
+    }
+    for g in grades:
+        assert set(g.keys()) == expected
+        assert g["platform"] == "SynapseS"
+
+
+def test_parse_grades_no_school_key():
+    """school tagging is the fetch fn's job — parser must not emit it."""
+    grades = parse_grades(_load_grades_html())
+    for g in grades:
+        assert "school" not in g
+
+
+def test_parse_grades_graded_row_field_mapping():
+    grades = parse_grades(_load_grades_html())
+    g = grades[0]
+    assert g["code"] == "XXX_0AB00_TP"
+    assert g["title"] == "Travaux pratiques fictifs"
+    assert g["period"] == "P1"
+    assert g["domain"] == "Informatique"
+    assert g["state"] == "Validé"
+    assert g["coeff"] == "2.0"
+    assert g["note_initial"] == "12.5"
+    assert g["note"] == "13.0"
+    assert g["note_transposed"] == "C"
+    assert g["ects"] == "5/5"
+
+
+def test_parse_grades_ungraded_row_has_empty_cells():
+    grades = parse_grades(_load_grades_html())
+    g = grades[1]
+    assert g["code"] == "YYY_1CD11_CM"
+    assert g["title"] == "Cours magistral imaginaire"
+    assert g["state"] == "En cours"
+    assert g["coeff"] == "3.0"
+    assert g["note_initial"] == ""
+    assert g["note"] == ""
+    assert g["note_transposed"] == ""
+    assert g["ects"] == ""
+
+
+def test_parse_grades_ignores_decoy_table():
+    """The 'Trier par' decoy (no tablesorter class) must not yield any rows."""
+    grades = parse_grades(_load_grades_html())
+    codes = [g["code"] for g in grades]
+    assert "Trier par" not in codes
+    assert all(c for c in codes)
+
+
+def test_parse_grades_empty_string_returns_empty_list():
+    assert parse_grades("") == []
+
+
+def test_parse_grades_no_table_returns_empty_list():
+    assert parse_grades("<div>nothing here</div>") == []
+
+
+# ---------------------------------------------------------------------------
+# discover_dossier_ids — regex extraction from the authed homepage HTML
+# ---------------------------------------------------------------------------
+
+def test_discover_dossier_ids_extracts_both():
+    html = (
+        '<a href="/mon-dossier-pedagogique/15638">Mon dossier</a>'
+        '<a href="/inscriptions-pedagogiques/demandes/24913">IP 2024</a>'
+        '<a href="/inscriptions-pedagogiques/demandes/24914">IP 2025</a>'
+    )
+    dossier_id, inscription_ids = discover_dossier_ids(html)
+    assert dossier_id == "15638"
+    assert inscription_ids == ["24913", "24914"]
+
+
+def test_discover_dossier_ids_dedupes_preserving_order():
+    html = (
+        '<a href="/inscriptions-pedagogiques/demandes/24913">a</a>'
+        '<a href="/inscriptions-pedagogiques/demandes/24914">b</a>'
+        '<a href="/inscriptions-pedagogiques/demandes/24913">a-dup</a>'
+    )
+    dossier_id, inscription_ids = discover_dossier_ids(html)
+    assert dossier_id is None
+    assert inscription_ids == ["24913", "24914"]
+
+
+def test_discover_dossier_ids_catalogue_shell_yields_none():
+    """Public catalogue shell has neither anchor → (None, [])."""
+    html = '<div class="je-me-connecte">Je me connecte</div>'
+    dossier_id, inscription_ids = discover_dossier_ids(html)
+    assert dossier_id is None
+    assert inscription_ids == []
+
+
+# ---------------------------------------------------------------------------
+# synapses_grades — monkeypatched _synapses_get (no real network)
+# ---------------------------------------------------------------------------
+
+class _TextResponse:
+    def __init__(self, text):
+        self.text = text
+
+
+_HOME_AUTHED = (
+    '<a href="/mon-dossier-pedagogique/15638">dossier</a>'
+    '<a href="/inscriptions-pedagogiques/demandes/24913">ip</a>'
+)
+
+
+def test_synapses_grades_tags_school_and_platform(monkeypatch):
+    grades_html = _load_grades_html()
+
+    def fake_get(base_url, cookies, path, *, params=None, referer=None, xhr=True):
+        if path == "/":
+            assert xhr is False, "homepage must be fetched with xhr=False"
+            return _TextResponse(_HOME_AUTHED)
+        assert path == "/liste-notes/24913"
+        return _TextResponse(grades_html)
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    school = _school("telecom-paris")
+    grades = synapses_grades(school, _session_with_cookies())
+
+    assert len(grades) == 2
+    for g in grades:
+        assert g["school"] == "telecom-paris"
+        assert g["platform"] == "SynapseS"
+
+
+def test_synapses_grades_uses_dossier_referer(monkeypatch):
+    grades_html = _load_grades_html()
+    captured = {}
+
+    def fake_get(base_url, cookies, path, *, params=None, referer=None, xhr=True):
+        if path == "/":
+            return _TextResponse(_HOME_AUTHED)
+        captured["referer"] = referer
+        return _TextResponse(grades_html)
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    synapses_grades(_school(), _session_with_cookies())
+    assert captured["referer"] == f"{BASE_URL}/mon-dossier-pedagogique/15638"
+
+
+def test_synapses_grades_unions_multiple_inscriptions(monkeypatch):
+    grades_html = _load_grades_html()
+    home = (
+        '<a href="/mon-dossier-pedagogique/15638">dossier</a>'
+        '<a href="/inscriptions-pedagogiques/demandes/100">a</a>'
+        '<a href="/inscriptions-pedagogiques/demandes/200">b</a>'
+    )
+
+    def fake_get(base_url, cookies, path, *, params=None, referer=None, xhr=True):
+        if path == "/":
+            return _TextResponse(home)
+        return _TextResponse(grades_html)
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    grades = synapses_grades(_school(), _session_with_cookies())
+    # 2 rows per inscription × 2 inscriptions
+    assert len(grades) == 4
+
+
+def test_synapses_grades_missing_base_raises_auth_error_before_call(monkeypatch):
+    called = {"n": 0}
+
+    def fake_get(*a, **k):
+        called["n"] += 1
+        return _TextResponse("")
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    school = _school(base_url=None)
+    with pytest.raises(SynapsesAuthError):
+        synapses_grades(school, _session_with_cookies())
+    assert called["n"] == 0
+
+
+def test_synapses_grades_missing_cookies_raises_auth_error_before_call(monkeypatch):
+    called = {"n": 0}
+
+    def fake_get(*a, **k):
+        called["n"] += 1
+        return _TextResponse("")
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    with pytest.raises(SynapsesAuthError):
+        synapses_grades(_school(), {"cookies": {}})
+    assert called["n"] == 0
+
+
+def test_synapses_grades_no_inscription_ids_raises_auth_error(monkeypatch):
+    """Catalogue-shell homepage (no inscription anchors) → not authenticated."""
+    def fake_get(base_url, cookies, path, *, params=None, referer=None, xhr=True):
+        assert path == "/"
+        return _TextResponse('<div>Je me connecte</div>')
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    with pytest.raises(SynapsesAuthError):
+        synapses_grades(_school(), _session_with_cookies())

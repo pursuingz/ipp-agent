@@ -12,6 +12,7 @@ parser.  Schedule fetch + aggregation and grades live in later tasks.
 from __future__ import annotations
 
 import datetime
+import re
 import time
 import urllib.parse
 from typing import TYPE_CHECKING
@@ -53,6 +54,7 @@ def _synapses_get(
     *,
     params: dict | None = None,
     referer: str | None = None,
+    xhr: bool = True,
 ) -> requests.Response:
     """GET ``base_url + path`` with the synapses session cookies.
 
@@ -65,6 +67,11 @@ def _synapses_get(
         path:     Request path, e.g. ``/calendar/events-fc``.
         params:   Optional query parameters.
         referer:  Optional Referer header.
+        xhr:      When True (default) send ``x-requested-with: XMLHttpRequest``.
+                  The authenticated homepage (``/``) must be fetched WITHOUT
+                  that header — with it the server returns the public catalogue
+                  shell (no personal anchors); without it, the full authed HTML.
+                  AJAX fragments (events-fc, liste-notes) want it True.
 
     Returns:
         The raw ``requests.Response`` (caller decides JSON vs HTML).
@@ -75,9 +82,10 @@ def _synapses_get(
     """
     url = f"{base_url.rstrip('/')}{path}"
     headers: dict[str, str] = {
-        "x-requested-with": "XMLHttpRequest",
         "user-agent": "Mozilla/5.0",
     }
+    if xhr:
+        headers["x-requested-with"] = "XMLHttpRequest"
     if referer:
         headers["Referer"] = referer
 
@@ -239,3 +247,186 @@ def synapses_schedule(
     for event in events:
         event["school"] = school.id
     return events
+
+
+# ---------------------------------------------------------------------------
+# Grades parser (pure — no I/O)
+# ---------------------------------------------------------------------------
+
+# Column index → grade-contract key, for the 12-column grades table.
+# Index 0 is an empty checkbox column.
+_GRADE_COLS = {
+    1: "code",
+    2: "title",
+    3: "period",
+    4: "domain",
+    5: "state",
+    6: "group",
+    7: "coeff",
+    8: "note_initial",
+    9: "note",
+    10: "note_transposed",
+    11: "ects",
+}
+
+
+def parse_grades(html: str) -> list[dict]:
+    """Parse the SynapseS ``/liste-notes/<id>`` HTML fragment into grade rows.
+
+    The fragment carries two tables; the grades one is the ``<table>`` whose
+    class list contains ``tablesorter`` (fallback: the table holding a ``<th>``
+    with text "Code UE").  Body rows mix:
+
+    - **section** rows (a single ``<td class="rowGrouping ...">`` spanning the
+      table) — skipped,
+    - **data** rows of 12 ``<td>`` mapped by index per ``_GRADE_COLS``,
+    - a trailing **recap** row whose Code UE (cell 1) is empty — skipped.
+
+    Each kept row emits the grade contract with ``platform="SynapseS"`` and
+    **no** ``school`` key (the fetch fn tags that).  Performs no network I/O.
+    Empty/invalid HTML → ``[]``.
+    """
+    if not html:
+        return []
+
+    soup = BeautifulSoup(html, "lxml")
+
+    table = None
+    for tbl in soup.find_all("table"):
+        classes = tbl.get("class") or []
+        if "tablesorter" in classes:
+            table = tbl
+            break
+    if table is None:
+        # Fallback: the table containing a <th> "Code UE".
+        for tbl in soup.find_all("table"):
+            ths = tbl.find_all("th")
+            if any(th.get_text(strip=True) == "Code UE" for th in ths):
+                table = tbl
+                break
+    if table is None:
+        return []
+
+    result: list[dict] = []
+
+    for tr in table.find_all("tr"):
+        # Header row: cells are <th> → skip.
+        if tr.find("th") is not None:
+            continue
+
+        cells = tr.find_all("td")
+        if not cells:
+            continue
+
+        # Section rows: a single spanning cell, OR a cell with a rowGrouping class.
+        if len(cells) == 1:
+            continue
+        if any("rowGrouping" in (c.get("class") or []) for c in cells):
+            continue
+
+        # Data rows need the full 12-cell width.
+        if len(cells) < 12:
+            continue
+
+        code = cells[1].get_text(" ", strip=True)
+        if not code:
+            # Trailing recap row — empty Code UE.
+            continue
+
+        row = {"platform": "SynapseS"}
+        for idx, key in _GRADE_COLS.items():
+            row[key] = cells[idx].get_text(" ", strip=True)
+        # group is parsed but not part of the emitted contract.
+        row.pop("group", None)
+        result.append(row)
+
+    return result
+
+
+# ---------------------------------------------------------------------------
+# ID discovery from the authenticated homepage HTML (pure)
+# ---------------------------------------------------------------------------
+
+_INSCRIPTION_RE = re.compile(r"/inscriptions-pedagogiques/demandes/(\d+)")
+_DOSSIER_RE = re.compile(r"/mon-dossier-pedagogique/(\d+)")
+
+
+def discover_dossier_ids(landing_html: str) -> tuple[str | None, list[str]]:
+    """Extract the dossier id + inscription ids from the authed homepage HTML.
+
+    Returns ``(dossier_id_or_None, [inscription_ids])``.  Inscription ids are
+    deduped preserving first-seen order.  A catalogue-shell page (no personal
+    anchors) yields ``(None, [])``.
+    """
+    dossier_match = _DOSSIER_RE.search(landing_html or "")
+    dossier_id = dossier_match.group(1) if dossier_match else None
+
+    inscription_ids: list[str] = []
+    for iid in _INSCRIPTION_RE.findall(landing_html or ""):
+        if iid not in inscription_ids:
+            inscription_ids.append(iid)
+
+    return dossier_id, inscription_ids
+
+
+# ---------------------------------------------------------------------------
+# Grades fetch + per-school tagging
+# ---------------------------------------------------------------------------
+
+def synapses_grades(school: "School", session: dict) -> list[dict]:
+    """Fetch one school's SynapseS grades across all its enrollment years.
+
+    Flow: fetch the authed homepage (``/`` with ``xhr=False``) → discover the
+    dossier id + inscription ids → for each inscription id fetch
+    ``/liste-notes/<id>`` (referer = ``/mon-dossier-pedagogique/<dossier>``) →
+    parse → tag each row with ``row["school"] = school.id``.  The union is
+    returned in enrollment/table order (no sort — grades have no natural key).
+
+    Raises:
+        SynapsesAuthError: if synapses_base_url is unset, no synapses-domain
+                           cookies are stored (both BEFORE any network call), or
+                           the homepage yields zero inscription ids (the
+                           catalogue shell → session not authenticated).
+        SynapsesError:     on transport failure (propagated from _synapses_get).
+    """
+    if not school.synapses_base_url:
+        raise SynapsesAuthError(
+            f"no SynapseS base_url configured for school '{school.id}' — "
+            f"run `telecom-agent login --school {school.id}`"
+        )
+
+    base = school.synapses_base_url
+    host = urllib.parse.urlparse(base).netloc
+    cookies = (session.get("cookies") or {}).get(host, {})
+    if not cookies:
+        raise SynapsesAuthError(
+            f"no SynapseS session cookies for school '{school.id}' — "
+            f"run `telecom-agent login --school {school.id}`"
+        )
+
+    home = _synapses_get(base, cookies, "/", xhr=False).text
+    dossier_id, inscription_ids = discover_dossier_ids(home)
+    if not inscription_ids:
+        raise SynapsesAuthError(
+            f"SynapseS session for school '{school.id}' is not authenticated "
+            "(no enrollments visible on the homepage) — "
+            f"run `telecom-agent login --school {school.id}`"
+        )
+
+    referer = (
+        f"{base.rstrip('/')}/mon-dossier-pedagogique/{dossier_id}"
+        if dossier_id
+        else None
+    )
+
+    result: list[dict] = []
+    for iid in inscription_ids:
+        resp = _synapses_get(
+            base, cookies, f"/liste-notes/{iid}", referer=referer
+        )
+        rows = parse_grades(resp.text)
+        for row in rows:
+            row["school"] = school.id
+        result.extend(rows)
+
+    return result
