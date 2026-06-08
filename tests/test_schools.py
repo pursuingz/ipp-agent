@@ -7,7 +7,8 @@ SAMPLE = {
         "telecom-paris": {"enabled": True, "priority": 1, "sso": "cerbere",
                           "moodle": {"base_url": "https://moodle.ip-paris.fr",
                                      "saml_idp": "9db0de7988a4bf8cac68ddab968afc00"},
-                          "synapses": {"base_url": "https://synapses.telecom-paris.fr"}},
+                          "synapses": {"base_url": "https://synapses.telecom-paris.fr",
+                                       "saml_idp": "https://cerbere.telecom-paris.fr/saml2/idp"}},
         "polytechnique": {"enabled": True, "priority": 2, "sso": "cerbere",
                           "moodle": {"base_url": "https://moodle.ip-paris.fr", "saml_idp": "x"},
                           "synapses": None},
@@ -34,7 +35,9 @@ def test_schools_parsed(monkeypatch):
     assert tp.moodle_base_url == "https://moodle.ip-paris.fr"
     assert tp.moodle_saml_idp == "9db0de7988a4bf8cac68ddab968afc00"
     assert tp.synapses_base_url == "https://synapses.telecom-paris.fr"
+    assert tp.synapses_saml_idp == "https://cerbere.telecom-paris.fr/saml2/idp"
     assert schools["polytechnique"].synapses_base_url is None
+    assert schools["polytechnique"].synapses_saml_idp is None
 
 
 def test_enabled_schools_sorted_by_priority(monkeypatch):

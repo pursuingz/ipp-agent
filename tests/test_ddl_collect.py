@@ -24,6 +24,7 @@ def _school(school_id: str, priority: int = 1) -> School:
         moodle_base_url=f"https://moodle.{school_id}.example",
         moodle_saml_idp=None,
         synapses_base_url=None,
+        synapses_saml_idp=None,
     )
 
 

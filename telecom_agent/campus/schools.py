@@ -14,6 +14,7 @@ class School:
     moodle_base_url: str | None
     moodle_saml_idp: str | None
     synapses_base_url: str | None
+    synapses_saml_idp: str | None
 
 
 def parse_school(school_id: str, raw: dict) -> School:
@@ -28,6 +29,7 @@ def parse_school(school_id: str, raw: dict) -> School:
         moodle_base_url=(moodle.get("base_url") or None),
         moodle_saml_idp=(moodle.get("saml_idp") or None),
         synapses_base_url=(synapses.get("base_url") or None),
+        synapses_saml_idp=(synapses.get("saml_idp") or None),
     )
 
 

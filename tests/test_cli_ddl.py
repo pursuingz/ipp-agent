@@ -36,6 +36,7 @@ def _school(sid: str = "telecom") -> School:
         moodle_base_url="https://moodle.example.com",
         moodle_saml_idp=None,
         synapses_base_url=None,
+        synapses_saml_idp=None,
     )
 
 

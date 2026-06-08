@@ -9,12 +9,14 @@ from zoneinfo import ZoneInfo
 import pytest
 import requests
 
+from telecom_agent.campus.schools import School
 from telecom_agent.campus.synapses import (
     PARIS_TZ,
     SynapsesAuthError,
     SynapsesError,
     _synapses_get,
     parse_events,
+    synapses_schedule,
 )
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "synapses_events.json"
@@ -244,3 +246,160 @@ def test_synapses_get_no_referer_header_when_omitted(monkeypatch):
     monkeypatch.setattr("telecom_agent.campus.synapses.requests.get", fake_get)
     _synapses_get(BASE_URL, COOKIES, "/calendar/events-fc")
     assert "Referer" not in captured["kwargs"]["headers"]
+
+
+# ---------------------------------------------------------------------------
+# synapses_schedule — monkeypatched _synapses_get (no real network)
+# ---------------------------------------------------------------------------
+
+def _school(school_id: str = "telecom-paris",
+            base_url: str = BASE_URL) -> School:
+    return School(
+        id=school_id,
+        enabled=True,
+        priority=1,
+        sso="cerbere",
+        moodle_base_url="https://moodle.example",
+        moodle_saml_idp=None,
+        synapses_base_url=base_url,
+        synapses_saml_idp="https://cerbere.telecom-paris.fr/saml2/idp",
+    )
+
+
+def _session_with_cookies(host: str = "synapses.telecom-paris.fr") -> dict:
+    return {"cookies": {host: COOKIES}}
+
+
+class _JsonResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def json(self):
+        if isinstance(self._payload, ValueError):
+            raise self._payload
+        return self._payload
+
+
+def test_synapses_schedule_tags_school_and_platform(monkeypatch):
+    raw = _load_fixture()
+
+    def fake_get(base_url, cookies, path, *, params=None, referer=None):
+        return _JsonResponse(raw)
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    school = _school("telecom-paris")
+    events = synapses_schedule(
+        school, _session_with_cookies(),
+        start=datetime(2025, 9, 15).date(),
+        end=datetime(2025, 9, 21).date(),
+    )
+
+    assert len(events) == 4
+    for ev in events:
+        assert ev["school"] == "telecom-paris"
+        assert ev["platform"] == "SynapseS"
+
+
+def test_synapses_schedule_passes_formatted_window_and_epoch(monkeypatch):
+    captured = {}
+
+    def fake_get(base_url, cookies, path, *, params=None, referer=None):
+        captured["base_url"] = base_url
+        captured["cookies"] = cookies
+        captured["path"] = path
+        captured["params"] = params
+        return _JsonResponse([])
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    synapses_schedule(
+        _school(), _session_with_cookies(),
+        start=datetime(2025, 9, 15).date(),
+        end=datetime(2025, 9, 21).date(),
+    )
+
+    assert captured["path"] == "/calendar/events-fc"
+    assert captured["base_url"] == BASE_URL
+    assert captured["cookies"] == COOKIES
+    assert captured["params"]["start"] == "2025-09-15"
+    assert captured["params"]["end"] == "2025-09-21"
+    assert isinstance(captured["params"]["_"], int)
+
+
+def test_synapses_schedule_missing_base_raises_auth_error_before_call(monkeypatch):
+    called = {"n": 0}
+
+    def fake_get(*a, **k):
+        called["n"] += 1
+        return _JsonResponse([])
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    school = _school(base_url=None)
+    with pytest.raises(SynapsesAuthError):
+        synapses_schedule(
+            school, _session_with_cookies(),
+            start=datetime(2025, 9, 15).date(),
+            end=datetime(2025, 9, 21).date(),
+        )
+    assert called["n"] == 0, "must raise before any network call"
+
+
+def test_synapses_schedule_missing_cookies_raises_auth_error_before_call(monkeypatch):
+    called = {"n": 0}
+
+    def fake_get(*a, **k):
+        called["n"] += 1
+        return _JsonResponse([])
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    # session has no cookies under the synapses host
+    with pytest.raises(SynapsesAuthError):
+        synapses_schedule(
+            _school(), {"cookies": {}},
+            start=datetime(2025, 9, 15).date(),
+            end=datetime(2025, 9, 21).date(),
+        )
+    assert called["n"] == 0, "must raise before any network call"
+
+
+def test_synapses_schedule_non_list_json_raises_synapses_error(monkeypatch):
+    def fake_get(*a, **k):
+        return _JsonResponse({"not": "a list"})
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    with pytest.raises(SynapsesError):
+        synapses_schedule(
+            _school(), _session_with_cookies(),
+            start=datetime(2025, 9, 15).date(),
+            end=datetime(2025, 9, 21).date(),
+        )
+
+
+def test_synapses_schedule_non_json_body_raises_synapses_error(monkeypatch):
+    def fake_get(*a, **k):
+        return _JsonResponse(ValueError("not json"))
+
+    monkeypatch.setattr(
+        "telecom_agent.campus.synapses._synapses_get", fake_get
+    )
+
+    with pytest.raises(SynapsesError):
+        synapses_schedule(
+            _school(), _session_with_cookies(),
+            start=datetime(2025, 9, 15).date(),
+            end=datetime(2025, 9, 21).date(),
+        )

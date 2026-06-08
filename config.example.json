@@ -9,7 +9,8 @@
       "enabled": true, "priority": 1, "sso": "cerbere",
       "moodle":   { "base_url": "https://moodle.ip-paris.fr",
                     "saml_idp": "9db0de7988a4bf8cac68ddab968afc00" },
-      "synapses": { "base_url": "https://synapses.telecom-paris.fr" }
+      "synapses": { "base_url": "https://synapses.telecom-paris.fr",
+                    "saml_idp": "https://cerbere.telecom-paris.fr/saml2/idp" }
     },
     "polytechnique": {
       "enabled": false, "priority": 2, "sso": "cerbere",

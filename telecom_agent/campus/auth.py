@@ -5,6 +5,8 @@ the browser flow imports playwright lazily inside login_school().
 """
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
 from telecom_agent.campus.launch import build_launch_url, parse_launch_token
 from telecom_agent.campus.schools import School, school_credentials
 from telecom_agent.campus.session import save_session
@@ -19,6 +21,29 @@ class ManualLoginRequired(Exception):
 def build_saml_login_url(moodle_base_url: str, saml_idp: str) -> str:
     base = moodle_base_url.rstrip("/")
     return f"{base}/auth/saml2/login.php?idp={saml_idp}&passive=off"
+
+
+def _login_synapses(page, synapses_base_url: str, idp: str) -> None:
+    """Complete the SynapseS Shibboleth WAYF so the session cookies are authed.
+
+    Flow (cerbère already authenticated from the Moodle login):
+      /login?type=Shib -> SP-eduGAIN WAYF (#idp_select select2 dropdown) ->
+      pick the school IdP, submit the GET form via JS (select2 overlays the
+      Continuer button) -> SAML auto-chain -> back on the synapses host, authed.
+    """
+    base = synapses_base_url.rstrip("/")
+    host = urlparse(base).netloc
+    page.goto(base + "/login?type=Shib", wait_until="domcontentloaded", timeout=60000)
+    # WAYF discovery may be skipped if the choice is already remembered.
+    if page.query_selector("#idp_select"):
+        page.evaluate(
+            """(idp) => { const s = document.querySelector('#idp_select');
+                 s.value = idp; s.dispatchEvent(new Event('change', {bubbles:true}));
+                 s.closest('form').submit(); }""",
+            idp,
+        )
+    page.wait_for_url(f"**{host}/**", timeout=60000)
+    page.wait_for_load_state("networkidle", timeout=30000)
 
 
 def _collect_cookies(context) -> dict:
@@ -104,12 +129,12 @@ def login_school(school: School, *, headless: bool = True) -> dict:
         except Exception as e:
             print(f"    debug: launch token capture failed: {e}")
 
-        # 4) seed the school's SynapseS session cookies (shared cerbère SSO)
-        if school.synapses_base_url:
+        # 4) authenticate the SynapseS service (separate Shibboleth WAYF)
+        if school.synapses_base_url and school.synapses_saml_idp:
             try:
-                page.goto(school.synapses_base_url, wait_until="networkidle", timeout=30000)
-            except Exception:
-                pass  # synapses seeding is best-effort; not fatal for Moodle token
+                _login_synapses(page, school.synapses_base_url, school.synapses_saml_idp)
+            except Exception as e:
+                print(f"    debug: synapses login skipped: {e}")
 
         cookies = _collect_cookies(context)
         context.close()

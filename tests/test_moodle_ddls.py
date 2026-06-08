@@ -40,6 +40,7 @@ def _make_school(school_id: str = "ip-paris", moodle_base_url: str = BASE_URL) -
         moodle_base_url=moodle_base_url,
         moodle_saml_idp=None,
         synapses_base_url=None,
+        synapses_saml_idp=None,
     )
 
 

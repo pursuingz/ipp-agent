@@ -12,11 +12,16 @@ parser.  Schedule fetch + aggregation and grades live in later tasks.
 from __future__ import annotations
 
 import datetime
-from typing import Any
+import time
+import urllib.parse
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 import requests
 from bs4 import BeautifulSoup, NavigableString
+
+if TYPE_CHECKING:
+    from telecom_agent.campus.schools import School
 
 # ---------------------------------------------------------------------------
 # Timezone constant — SynapseS emits naive local (Europe/Paris) ISO timestamps
@@ -164,3 +169,73 @@ def parse_events(raw: list, *, tz: datetime.tzinfo) -> list[dict]:
         })
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# Schedule fetch + per-school tagging
+# ---------------------------------------------------------------------------
+
+def synapses_schedule(
+    school: "School",
+    session: dict,
+    *,
+    start,
+    end,
+) -> list[dict]:
+    """Fetch one school's SynapseS class schedule for the [start, end] window.
+
+    Args:
+        school:  The School whose synapses_base_url + cookies to query.
+        session: The persisted session dict ({"cookies": {host: {...}}, ...}).
+        start:   datetime.date (or datetime) — window start, inclusive.
+        end:     datetime.date (or datetime) — window end, inclusive.
+
+    Returns:
+        Parsed events (the parse_events contract) each tagged with
+        ``event["school"] = school.id``.  Not sorted (the aggregator sorts).
+
+    Raises:
+        SynapsesAuthError: if synapses_base_url is unset or no synapses-domain
+                           cookies are stored — raised BEFORE any network call.
+        SynapsesError:     on a non-JSON or non-list response body.
+    """
+    if not school.synapses_base_url:
+        raise SynapsesAuthError(
+            f"no SynapseS base_url configured for school '{school.id}' — "
+            f"run `telecom-agent login --school {school.id}`"
+        )
+
+    host = urllib.parse.urlparse(school.synapses_base_url).netloc
+    cookies = (session.get("cookies") or {}).get(host, {})
+    if not cookies:
+        raise SynapsesAuthError(
+            f"no SynapseS session cookies for school '{school.id}' — "
+            f"run `telecom-agent login --school {school.id}`"
+        )
+
+    params = {
+        "start": start.strftime("%Y-%m-%d"),
+        "end": end.strftime("%Y-%m-%d"),
+        "_": int(time.time() * 1000),
+    }
+
+    resp = _synapses_get(
+        school.synapses_base_url, cookies, "/calendar/events-fc", params=params
+    )
+
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise SynapsesError(
+            f"SynapseS schedule response for '{school.id}' was not JSON"
+        ) from exc
+
+    if not isinstance(data, list):
+        raise SynapsesError(
+            f"SynapseS schedule response for '{school.id}' was not a JSON list"
+        )
+
+    events = parse_events(data, tz=PARIS_TZ)
+    for event in events:
+        event["school"] = school.id
+    return events
