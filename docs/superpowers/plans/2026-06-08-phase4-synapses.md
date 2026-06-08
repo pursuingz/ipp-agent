@@ -168,3 +168,52 @@ commit.
   aggregators are multi-school-ready but only one live school).
 - Same-course-across-schools priority **dedup** (add when a 2nd live school exists).
 - agent `tool_xxx` / bot surfacing (Phase 5+); auto re-login on cookie expiry.
+
+---
+
+## Execution Record (2026-06-08) — Phase 4 COMPLETE ✅
+
+T0 = controller live probe (no subagent); T1/T2/T3 = one sonnet subagent each
+(TDD), controller line-by-line review + live verification per task; T4 done
+inline (mechanical CLI mirror) with TDD. Final suite: **205 passed** (135 → 158
+→ 171 → 195 → 205).
+
+| Task | Commit | What landed |
+|---|---|---|
+| plan | `c47ba4d` | this doc + T0 grounding |
+| T1 | `725bfee` | `synapses.py`: `_synapses_get` (Path A, 3xx→auth error), pure `parse_events` (naive ISO→Paris tz, room from `titleDetails` Salle div via bs4) + anonymized fixture, 23 tests |
+| T2 | `89147ff` | `synapses_schedule` + `schedule.py collect_schedule` (this-week default, per-school isolation); **`auth.py` completes the SynapseS WAYF**; `School.synapses_saml_idp`; config example |
+| T3 | `fc9e994` | `parse_grades` (tablesorter table, skip section/recap), `discover_dossier_ids`, `synapses_grades` (homepage `xhr=False` id discovery), `grades.py collect_grades`; `_synapses_get` `xhr` toggle, 24 tests |
+| T4 | `86b9e23` | `cli.py` `_cmd_schedule` (`--school`/`--from`/`--to`) + `_cmd_grades` (`--school`), `_filter_enabled_schools`/`_parse_ymd` helpers, 10 tests |
+
+### Key findings / decisions (live-probed, real telecom-paris account)
+- **SynapseS is a SECOND Shibboleth service** behind cerbère, NOT covered by the
+  Moodle login. The Phase 2 seeding (`goto synapses root`) left it logged OUT
+  (public catalogue). The working login completes a **WAYF IdP-discovery**
+  (`/login?type=Shib` → select2 `#idp_select` = `https://cerbere.telecom-paris.fr/saml2/idp`
+  → JS `form.submit()` → SAML auto-chain → authed). Folded into `auth.py`; gated
+  on a new `synapses.saml_idp` config field. **The runtime `config.json` also
+  needs that field** (added live to the user's data-dir config).
+- **Transport = Path A (pure `requests`)**: after the full WAYF, `ENT-SESSION` +
+  `TPTauth` replay from `requests` and `events-fc` honors arbitrary `start`/`end`.
+  Heavy Playwright login once, lightweight requests thereafter (Moodle-token model).
+- **ID discovery quirk**: the personal anchors (`/inscriptions-pedagogiques/demandes/<id>`,
+  `/mon-dossier-pedagogique/<id>`) appear in the homepage HTML **only when the GET
+  omits `x-requested-with`** (with that header the server returns the AJAX
+  catalogue shell). Hence `_synapses_get(..., xhr=False)` for the landing page.
+- Schedule `start`/`end` are **naive local** (Europe/Paris) ISO → attach PARIS_TZ.
+  Room from `titleDetails` after `<div class="evthead">Salle</div>` (singular).
+- Grades table = `table.tablesorter`; skip `rowGrouping` section rows + the recap
+  row (empty Code UE). `group` column parsed but dropped from the contract.
+
+### Live verification
+- `telecom-agent schedule` → this-week event; `--from 2025-09-15 --to 2025-09-19`
+  → 5 real class/RE events, rooms + accented French names render (UTF-8 fix).
+- `telecom-agent grades` → 14 real UE rows (9 graded, 5 pending), section/recap
+  rows correctly skipped.
+- No cookie/token VALUES and no real grades committed; both fixtures synthetic.
+
+**Phase 4 COMPLETE + live-verified.** Next: Phase 5 (cleanup + SYSTEM_PROMPT
+rewrite + delete SJTU feishu/wechat/qq bots; handle deferred news_aggregator /
+sjtu_templates / overleaf_client). polytechnique SSO/Moodle-idp/synapses-idp
+still to capture.
