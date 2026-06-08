@@ -1,0 +1,50 @@
+[
+  {
+    "id": 100001,
+    "title": "ABC_1XY01_TP (1A23 ROOMCODE)",
+    "start": "2025-09-15T08:30:00",
+    "end": "2025-09-15T10:00:00",
+    "type": "Cours magistral",
+    "typeCode": "CM",
+    "color": "#3a87ad",
+    "description": "Sample course full name",
+    "allDay": false,
+    "titleDetails": "<div class=\"fc-timespan\"><i class=\"fa fa-clock-o\" aria-hidden=\"true\"></i>15/09/2025 08h30 - 10h00</div>ABC_1XY01_TP<br />Cours magistral<br />Sample course full name<div class=\"evthead\">Groupe</div>Tous les étudiants<div class=\"evthead\">Intervenants</div>NOM Prenom<div class=\"evthead\">Salle</div>1A23 ROOMCODE"
+  },
+  {
+    "id": 100002,
+    "title": "DEF_2ZW02_TD (2B45 LABROOM)",
+    "start": "2025-09-16T13:45:00",
+    "end": "2025-09-16T15:15:00",
+    "type": "Travaux dirigés",
+    "typeCode": "TD",
+    "color": "#468847",
+    "description": "Another sample course",
+    "allDay": false,
+    "titleDetails": "<div class=\"fc-timespan\"><i class=\"fa fa-clock-o\" aria-hidden=\"true\"></i>16/09/2025 13h45 - 15h15</div>DEF_2ZW02_TD<br />Travaux dirigés<br />Another sample course<div class=\"evthead\">Groupe</div>Groupe A<div class=\"evthead\">Intervenants</div>AUTRE Personne<div class=\"evthead\">Salle</div>2B45 LABROOM"
+  },
+  {
+    "id": 100003,
+    "title": "Petit-déjeuner d'accueil",
+    "start": "2025-09-17T09:00:00",
+    "end": "2025-09-17T10:30:00",
+    "type": "Vie étudiante",
+    "typeCode": "VE",
+    "color": "#999999",
+    "description": "Événement convivial de rentrée",
+    "allDay": false,
+    "titleDetails": "<div class=\"fc-timespan\"><i class=\"fa fa-clock-o\" aria-hidden=\"true\"></i>17/09/2025 09h00 - 10h30</div>Petit-déjeuner d'accueil<br />Vie étudiante<br />Événement convivial de rentrée"
+  },
+  {
+    "id": 100004,
+    "title": "GHI_3QR03_CM (3C67 AMPHI)",
+    "start": "2025-09-18T16:00:00",
+    "end": "2025-09-18T17:30:00",
+    "type": "Cours magistral",
+    "typeCode": "CM",
+    "color": "#3a87ad",
+    "description": "Course with no detail blob",
+    "allDay": false,
+    "titleDetails": ""
+  }
+]
