@@ -1,0 +1,48 @@
+{
+  "courses": [
+    {
+      "id": 10001,
+      "fullname": "Course Alpha",
+      "shortname": "ALPHA_01",
+      "timemodified": 1700000000,
+      "assignments": [
+        {
+          "id": 20001,
+          "cmid": 300001,
+          "name": "Lab 1",
+          "duedate": 1780000000,
+          "course": 10001,
+          "activity": "assign",
+          "timemodified": 1700000100
+        },
+        {
+          "id": 20002,
+          "cmid": 300002,
+          "name": "Lab 2 — no due date",
+          "duedate": 0,
+          "course": 10001,
+          "activity": "assign",
+          "timemodified": 1700000200
+        }
+      ]
+    },
+    {
+      "id": 10002,
+      "fullname": "Course Beta",
+      "shortname": "BETA_02",
+      "timemodified": 1700001000,
+      "assignments": [
+        {
+          "id": 20003,
+          "cmid": 300003,
+          "name": "Project Report",
+          "duedate": 1790000000,
+          "course": 10002,
+          "activity": "assign",
+          "timemodified": 1700001100
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}
