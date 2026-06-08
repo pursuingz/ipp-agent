@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SJTU Agent is a deployable campus assistant for Shanghai Jiao Tong University. It provides an LLM-powered CLI chat interface, multi-platform bots (Telegram, Feishu/Lark, WeChat), DDL aggregation across four campus platforms, daily reports, reminder daemons, a news aggregator, a homework agent (Canvas + Claude Code), a web config UI, and an MCP server for AI agent integration.
 
+> **Active fork — `telecom-agent` (branch `fork/telecom-agent`).** The project is being forked in-place into a Télécom Paris / IP Paris consortium campus assistant. As of Phase 5 (2026-06-08): the package is `telecom_agent/`; multi-school login/DDL/schedule/grades live in `telecom_agent/campus/` (Moodle WS + SynapseS, via `telecom-agent login`); the chat agent exposes campus tools `get_ddls`/`get_schedule`/`get_grades` and the SJTU-portal tools have been removed from its reachable surface; the SYSTEM_PROMPT is English + language-adaptive (EN/FR/ZH); UI i18n supports en/fr/zh (foundation — full-surface translation pending). **Kept bots: Telegram + WeChat. Disconnected (files on disk, unwired): Feishu + QQ bots, `news_aggregator`, `sjtu_templates`, `overleaf_client`, email/news/shuiyuan watchers.** Dead SJTU `tool_*` bodies remain in `agent/tools.py` pending the earmarked tools.py split. Design + phase plans/records are under `docs/superpowers/`.
+
 ## Setup & development
 
 ```bash
