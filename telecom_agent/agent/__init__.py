@@ -2,7 +2,7 @@
 from telecom_agent.agent.prompts import SYSTEM_PROMPT, _TOOL_LABELS, build_system_prompt
 from telecom_agent.agent.tools import (
     TOOLS, run_tool,
-    tool_check_setup, tool_get_ddls, tool_get_next_lab, tool_get_all,
+    tool_check_setup, tool_get_ddls, tool_get_grades,
     tool_get_schedule, tool_query_grades,
     tool_add_reminder, tool_list_reminders, tool_remove_reminder,
     tool_read_emails, tool_search_emails, tool_send_email,

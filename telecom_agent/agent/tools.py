@@ -60,38 +60,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_ddls",
-            "description": "获取所有平台（Canvas / AI 好课（aihaoke） / 中国大学MOOC）未完成 DDL，按截止时间升序。",
+            "description": "Moodle assignment deadlines across the user's enabled schools (Télécom Paris / IP Paris), sorted by due date. Pass include_past=true to also list past/already-due assignments.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "skip_canvas":  {"type": "boolean"},
-                    "skip_aihaoke": {"type": "boolean"},
-                    "skip_icourse": {"type": "boolean"},
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_next_lab",
-            "description": "获取下一次物理实验课（phycai 实验室预约）安排，包括名称、时间、地点。注意：这是实验课预约，不是作业。用户说'实验安排'、'物理实验课'、'下次实验'时调用，不要因为'物理作业'触发此工具。",
-            "parameters": {"type": "object", "properties": {}, "required": []},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_all",
-            "description": "一次性获取所有平台 DDL 和下一次物理实验安排。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "skip_canvas":  {"type": "boolean"},
-                    "skip_aihaoke": {"type": "boolean"},
-                    "skip_icourse": {"type": "boolean"},
-                    "skip_phycai":  {"type": "boolean"},
+                    "include_past": {"type": "boolean", "description": "Also include past/already-due assignments (default false = upcoming only)."},
                 },
                 "required": [],
             },
@@ -642,9 +615,9 @@ TOOLS = [
         "function": {
             "name": "get_schedule",
             "description": (
-                "查询课表。"
-                "用户问「今天有什么课」「明天几点上课」「本周课表」「下周有没有课」等时调用。"
-                "query_type='day' 查某天课程，query_type='week' 查某周课表。"
+                "SynapseS class schedule (timetable) across the user's enabled schools. "
+                "Call for 'what classes today', 'tomorrow's classes', 'this/next week's schedule'. "
+                "query_type='day' for a single day, query_type='week' for a Mon-Sun week."
             ),
             "parameters": {
                 "type": "object",
@@ -652,36 +625,27 @@ TOOLS = [
                     "query_type": {
                         "type": "string",
                         "enum": ["day", "week"],
-                        "description": "day=查某天，week=查某周",
+                        "description": "day = a single day; week = a Mon-Sun week.",
                     },
                     "date": {
                         "type": "string",
-                        "description": (
-                            "query_type=day 时使用。"
-                            "'今天'/'明天'/'后天'/'昨天' 或 'YYYY-MM-DD'，留空=今天"
-                        ),
+                        "description": "Used when query_type=day. A 'YYYY-MM-DD' date; empty = today.",
                     },
                     "week_offset": {
                         "type": "integer",
-                        "description": (
-                            "query_type=week 时使用。"
-                            "0=本周（默认），1=下周，-1=上周"
-                        ),
-                    },
-                    "set_semester_start": {
-                        "type": "string",
-                        "description": (
-                            "如果用户告知学期起始日期，传入 YYYY-MM-DD（必须是周一）。"
-                            "仅在用户明确说出起始日期时才传。"
-                        ),
-                    },
-                    "refresh": {
-                        "type": "boolean",
-                        "description": "true=强制忽略缓存重新拉取课表。仅在用户明确说「刷新课表」「更新课表」时才传 true。",
+                        "description": "Used when query_type=week. 0=this week (default), 1=next, -1=last.",
                     },
                 },
                 "required": ["query_type"],
             },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_grades",
+            "description": "SynapseS grades across the user's enabled schools: per-course code, title, period, coefficient, mark and ECTS. Some courses may have no mark yet (not graded).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
     {
@@ -2987,48 +2951,44 @@ def _check_for_updates() -> None:
 _UPDATE_AVAILABLE: dict = {}
 
 
-def tool_get_ddls(skip_canvas=False, skip_aihaoke=False, skip_icourse=False):
-    import datetime as _dt
-    cfg = dc.load_config()
-    now = _dt.datetime.now(dc.CST)
-    all_ddl = _fetch_ddls_parallel(cfg, skip_canvas, skip_aihaoke, skip_icourse)
-    all_ddl.sort(key=lambda x: x["due"])
-    warnings = []
-    if not skip_canvas and not (cfg.get("canvas_token") and not cfg.get("canvas_token", "").startswith("YOUR_")):
-        warnings.append("Canvas 未配置 token；请先调用 setup_canvas 获取引导，生成后再用 save_credentials 保存。")
+def tool_get_ddls(include_past: bool = False) -> dict:
+    """Moodle assignment deadlines across the user's enabled schools (Phase 3)."""
+    from telecom_agent.campus.ddl import collect_ddls
+    items = collect_ddls(include_past=include_past)
     return {
-        "current_time": now.strftime("%Y-%m-%d %H:%M"),
-        "ddls": [_serialize_ddl(x, now) for x in all_ddl if not x.get("submitted")],
-        "warnings": warnings,
+        "count": len(items),
+        "ddls": [
+            {
+                "due": it["due"].strftime("%Y-%m-%d %H:%M"),
+                "school": it["school"],
+                "course": it["course"],
+                "name": it["name"],
+                "submitted": it["submitted"],
+                "url": it["url"],
+            }
+            for it in items
+        ],
     }
 
 
-def tool_get_next_lab():
-    return _serialize_lab(dc.fetch_phycai(dc.load_config()))
-
-
-def tool_get_all(skip_canvas=False, skip_aihaoke=False, skip_icourse=False, skip_phycai=False):
-    import concurrent.futures as _cf
-    cfg = dc.load_config()
-
-    # DDL 和物理实验同时拉取
-    with _cf.ThreadPoolExecutor(max_workers=2) as pool:
-        ddl_fut = pool.submit(_fetch_ddls_parallel, cfg, skip_canvas, skip_aihaoke, skip_icourse)
-        lab_fut = pool.submit(dc.fetch_phycai, cfg) if not skip_phycai else None
-        all_ddl = ddl_fut.result()
-        lab = lab_fut.result() if lab_fut else None
-
-    import datetime as _dt
-    now = _dt.datetime.now(dc.CST)
-    all_ddl.sort(key=lambda x: x["due"])
-    warnings = []
-    if not skip_canvas and not (cfg.get("canvas_token") and not cfg.get("canvas_token", "").startswith("YOUR_")):
-        warnings.append("Canvas 未配置 token；请先调用 setup_canvas 获取引导，生成后再用 save_credentials 保存。")
+def tool_get_grades() -> dict:
+    """SynapseS grade list across the user's enabled schools (Phase 4)."""
+    from telecom_agent.campus.grades import collect_grades
+    rows = collect_grades()
     return {
-        "current_time": now.strftime("%Y-%m-%d %H:%M"),
-        "ddls": [_serialize_ddl(x, now) for x in all_ddl if not x.get("submitted")],
-        "lab":  _serialize_lab(lab),
-        "warnings": warnings,
+        "count": len(rows),
+        "grades": [
+            {
+                "code": r["code"],
+                "course": r["title"],
+                "period": r["period"],
+                "coeff": r["coeff"],
+                "note": r["note"],
+                "ects": r["ects"],
+                "school": r["school"],
+            }
+            for r in rows
+        ],
     }
 
 
@@ -3193,22 +3153,46 @@ def tool_read_shuiyuan_topic(topic: str, max_posts: int = 30) -> dict:
 
 
 def tool_get_schedule(
-    query_type: str = "day",
+    query_type: str = "week",
     date: str = "",
     week_offset: int = 0,
-    set_semester_start: str = "",
-    refresh: bool = False,
 ) -> dict:
-    cfg = dc.load_config()
-    if set_semester_start:
-        result = dc.set_semester_start(cfg, set_semester_start)
-        if "error" in result:
-            return result
-        cfg = dc.load_config()
-    if query_type == "week":
-        return dc.get_schedule_for_week(cfg, week_offset=week_offset, refresh=refresh)
-    else:
-        return dc.get_schedule_for_date(cfg, date_str=date, refresh=refresh)
+    """SynapseS class schedule across the user's enabled schools (Phase 4).
+
+    query_type='day' → a single day (date='YYYY-MM-DD' or empty=today).
+    query_type='week' → a Mon–Sun week (week_offset 0=this, 1=next, -1=last).
+    """
+    import datetime as _dt
+    from telecom_agent.campus.schedule import collect_schedule
+    from telecom_agent.campus.synapses import PARIS_TZ
+
+    today = _dt.datetime.now(PARIS_TZ).date()
+    if query_type == "day":
+        try:
+            target = _dt.date.fromisoformat(date) if date else today
+        except ValueError:
+            target = today
+        start = end = target
+    else:  # week
+        monday = today - _dt.timedelta(days=today.weekday()) + _dt.timedelta(weeks=int(week_offset or 0))
+        start, end = monday, monday + _dt.timedelta(days=6)
+
+    items = collect_schedule(start=start, end=end)
+    return {
+        "window": {"start": start.isoformat(), "end": end.isoformat()},
+        "count": len(items),
+        "events": [
+            {
+                "start": it["start"].strftime("%Y-%m-%d %H:%M"),
+                "end": it["end"].strftime("%H:%M"),
+                "room": it["room"],
+                "school": it["school"],
+                "course": it.get("description") or it["title"],
+                "type": it["type"],
+            }
+            for it in items
+        ],
+    }
 
 
 def tool_browse_mysjtu(task: str, start_url: str = "https://my.sjtu.edu.cn", action: str = "") -> dict:
@@ -5208,8 +5192,7 @@ def run_tool(name: str, args: dict) -> str:
         elif name == "setup_canvas":        r = tool_setup_canvas(**args)
         elif name == "login_platform":      r = tool_login_platform(args["platform"])
         elif name == "get_ddls":            r = tool_get_ddls(**args)
-        elif name == "get_next_lab":        r = tool_get_next_lab()
-        elif name == "get_all":             r = tool_get_all(**args)
+        elif name == "get_grades":          r = tool_get_grades()
         elif name == "download_assignments":r = tool_download_assignments(**args)
         elif name == "list_assignment_files": r = tool_list_assignment_files(**args)
         elif name == "read_assignment_file":  r = tool_read_assignment_file(**args)
