@@ -60,16 +60,24 @@ pip install playwright && python -m playwright install chromium
 `telecom-agent setup` 向导。
 
 ### 3.1 LLM 后端（对话助手必需）
-本工具**不自带** LLM，需你自己的 key。在 `.env` 里任选其一：
+本工具**不自带** LLM，需你自己的 key。最简单的方式是跑 `telecom-agent setup`，
+它会引导你粘贴 key、选模型、测试连通性，并写入 `agent_config.json`。也可手动在
+`.env` 里配置。配置读取优先级：`agent_config.json` > `OPENAI_*` > `DEEPSEEK_*`。
+
+**推荐 DeepSeek（OpenAI 兼容）**，支持两个模型:
 ```ini
-# OpenAI 或任意兼容 OpenAI 的接口
+DEEPSEEK_API_KEY=sk-...
+DEEPSEEK_MODEL=deepseek-v4-flash   # 默认，更快更省；更强用 deepseek-v4-pro
+# DEEPSEEK_BASE_URL=https://api.deepseek.com
+```
+也可用 OpenAI 或任意兼容接口，或 Anthropic Claude（模型名以 `claude` 开头）:
+```ini
 OPENAI_API_KEY=sk-...
 # OPENAI_BASE_URL=https://api.openai.com/v1
 # OPENAI_MODEL=gpt-4o
-
-# 或者 Anthropic
 # ANTHROPIC_API_KEY=sk-ant-...
 ```
+> 在对话里用 `/model` 命令可随时切换模型 / Base URL / key。
 > 只跑 `ddl`/`schedule`/`grades`/`login` 不需要 LLM key；只有 `chat`/机器人才需要。
 
 ### 3.2 学校注册表（`config.json`）

@@ -171,7 +171,7 @@ def _test_llm_connection(base_url: str, api_key: str, model: str) -> tuple[bool,
         _client.chat.completions.create(
             model=model.strip(),
             messages=[{"role": "user", "content": "hi"}],
-            max_tokens=1,
+            max_tokens=16,  # >1 so reasoning models (deepseek-v4-flash/pro) don't 400 on the probe
             timeout=15,
         )
         return True, ""
@@ -197,9 +197,9 @@ def _apply_agent_config_updates(updates: dict[str, str]) -> dict[str, str] | Non
 
     current = agent.load_agent_config()
     saved = {
-        "base_url": updates["base_url"] or current.get("base_url") or "https://models.sjtu.edu.cn/api/v1",
+        "base_url": updates["base_url"] or current.get("base_url") or "https://api.deepseek.com",
         "api_key": updates["api_key"] or current.get("api_key") or "",
-        "model": updates["model"] or current.get("model") or "deepseek-chat",
+        "model": updates["model"] or current.get("model") or "deepseek-v4-flash",
     }
     AGENT_CONFIG_PATH.write_text(json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8")
     return saved
@@ -704,16 +704,18 @@ class SetupConversation:
         return None
 
     def handle_agent(self, status: dict) -> bool:
-        _ZHIYUAN_DEFAULT_BASE = "https://models.sjtu.edu.cn/api/v1"
-        _ZHIYUAN_DEFAULT_MODEL = "deepseek-chat"
+        _DEFAULT_BASE = "https://api.deepseek.com"
+        _DEFAULT_MODEL = "deepseek-v4-flash"
+        _MODEL_CHOICES = {"1": "deepseek-v4-flash", "2": "deepseek-v4-pro"}
 
         import re as _re
         _API_KEY_RE = _re.compile(r'^[A-Za-z0-9_\-]{16,}$')
 
-        self.say("先把驱动 SJTU Agent 的大模型 API 配好。这样后面你可以直接进入真正的 agent 对话，而不是只靠固定问答。")
-        self.say("推荐使用交大致远一号 API（OpenAI 兼容接口），Base URL 为 https://models.sjtu.edu.cn/api/v1，模型默认 deepseek-chat。")
-        self.say("可用模型：deepseek-chat、deepseek-reasoner、glm-5、minimax、qwen3coder、qwen3vl。")
-        self.say("请直接把致远一号 API Key 粘贴进来；如果你现在不想配，也可以回复 skip。")
+        self.say("先把驱动 agent 的大模型 API 配好（OpenAI 兼容接口）。配好后你就能进入真正的 agent 对话。")
+        self.say("推荐使用 DeepSeek 官方 API，Base URL 为 https://api.deepseek.com。")
+        self.say("可选模型：1) deepseek-v4-flash（更快更省，默认）  2) deepseek-v4-pro（更强）。")
+        self.say("也可以使用任意 OpenAI 兼容服务（OpenAI、自建网关等），或 Anthropic Claude（模型名以 claude 开头）。")
+        self.say("请直接把 API Key 粘贴进来；如果你现在不想配，也可以回复 skip。")
         while True:
             raw = self.prompt()
 
@@ -734,7 +736,7 @@ class SetupConversation:
                     self.say("好的，LLM API 这一步先跳过。")
                     return True
                 if intent in {"yes", "empty"}:
-                    self.say("请直接粘贴你的 API Key（格式：sk-...），或者回复 skip 先跳过。")
+                    self.say("请直接粘贴你的 API Key（如 sk-...），或者回复 skip 先跳过。")
                     continue
 
             api_key = stripped
@@ -742,40 +744,35 @@ class SetupConversation:
                 self.say("没有收到 API Key，请直接粘贴，或者回复 skip。")
                 continue
 
-            base_url = _ZHIYUAN_DEFAULT_BASE
-            model = _ZHIYUAN_DEFAULT_MODEL
+            # ── 选模型 ──────────────────────────────────────────────────────
+            self.say(f"选择模型：输入 1=deepseek-v4-flash，2=deepseek-v4-pro，"
+                     f"回车用默认（{_DEFAULT_MODEL}）；也可直接输入任意模型名。")
+            model_raw = self.prompt().strip()
+            model = _MODEL_CHOICES.get(model_raw, model_raw) or _DEFAULT_MODEL
+
+            # ── 选 Base URL（可覆盖）────────────────────────────────────────
+            self.say(f"Base URL：回车用默认（{_DEFAULT_BASE}），或粘贴你自己的 OpenAI 兼容地址。")
+            url_raw = self.prompt().strip()
+            base_url = url_raw or _DEFAULT_BASE
 
             # ── 保存前先测试连通性 ──────────────────────────────────────────
             self.say("正在测试 API 连接，请稍候…")
             ok, err_msg = _test_llm_connection(base_url, api_key, model)
             if not ok:
                 self.say(f"⚠️  连接测试失败：{err_msg}")
-                self.say("请检查 API Key 是否正确，然后重新粘贴；或者回复 skip 先跳过。")
+                self.say("请检查 API Key / 模型名 / Base URL，然后重新粘贴 Key；或者回复 skip 先跳过。")
                 continue
 
-            # ── 保存到 .env（ZHIYUAN_API_KEY），而不是 agent_config.json ──
-            env_lines: list = []
-            if ENV_PATH.exists():
-                env_lines = ENV_PATH.read_text(encoding="utf-8").splitlines()
+            # ── 保存到 agent_config.json（load_agent_config 的最高优先级来源）──
+            saved = {"base_url": base_url, "api_key": api_key, "model": model}
+            AGENT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            AGENT_CONFIG_PATH.write_text(
+                json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
 
-            key_line = f"ZHIYUAN_API_KEY={api_key}"
-            updated = False
-            for i, line in enumerate(env_lines):
-                if line.startswith("ZHIYUAN_API_KEY="):
-                    env_lines[i] = key_line
-                    updated = True
-                    break
-            if not updated:
-                env_lines.append(key_line)
-            ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
-            ENV_PATH.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
-
-            import os as _os
-            _os.environ["ZHIYUAN_API_KEY"] = api_key
-
-            self.say(f"✅ 连接测试通过，已将 API Key 保存到 .env（ZHIYUAN_API_KEY）。")
-            self.say(f"默认模型：{model}，Base URL：{base_url}。")
-            self.say("现在你已经具备完整 agent 对话能力了；这个 setup 也会继续帮你把校园平台配置补齐。")
+            self.say(f"✅ 连接测试通过，已保存到 {AGENT_CONFIG_PATH.name}。")
+            self.say(f"模型：{model}，Base URL：{base_url}。")
+            self.say("现在你已经具备完整 agent 对话能力了；这个 setup 也会继续帮你把校园配置补齐。")
             return True
 
     def handle_playwright(self, status: dict) -> bool:
