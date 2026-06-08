@@ -112,3 +112,51 @@ commit.
 ## Out of scope (later phases)
 Calendar/quiz event source; SynapseS schedule+grades (Phase 4); auto re-login on
 token expiry; report styling parity with old SJTU report.
+
+---
+
+## Execution Record (2026-06-08) — Phase 3 COMPLETE ✅
+
+Subagent-driven (one sonnet implementer per task; T1 also got an independent
+cold spec+quality review → APPROVED with one non-blocking nit; T2–T5 verified by
+controller line-by-line). Final suite: **135 passed**.
+
+| Task | Commit | What landed |
+|---|---|---|
+| plan | `3058a7d` | this plan doc |
+| T1 | `9df85bf` | `moodle.py`: `MoodleAuthError`/`MoodleWSError`, `_ws_call`, pure `parse_assignments` (duedate==0 skip, tz-aware) + anonymized fixture, 17 tests |
+| T2 | `2e38d84` | `parse_submission_status` (submitted iff `lastattempt.submission.status=="submitted"`) + `fetch_submitted_map`, 10 tests |
+| T3 | `38bdfce` | `PARIS_TZ` + `moodle_ddls(school, session, *, include_past, now)` — filter future, tag `platform/school/submitted`, injectable `now`, auth-error before any WS call, 18 tests |
+| T4 | `2ccf31e` | `campus/ddl.py` `collect_ddls(schools=None, *, include_past)` — union + sort by `due`, **per-school MoodleAuth/WSError isolation**, 7 tests |
+| T5 | `6f96d70` | `cli.py` `_cmd_ddl` rewired off the old `ddl_checker` passthrough → native `collect_ddls`; explicit `ddl` parser (`--school`/`--all`); compact report, 8 tests |
+| fix | `5d46d67` | `_force_utf8_stdio()` at CLI startup — see below |
+
+### Deviations / decisions
+- **Added dependency `tzdata>=2024.1`** (requirements.txt). `ZoneInfo("Europe/Paris")`
+  raises on Windows without a system tz DB; the user's machine is Windows. Installed
+  into the `.venv`.
+- **Primary source = `mod_assign_get_assignments`** (real data exists), not the
+  calendar timesort endpoint (empty in summer, untestable). Calendar/quiz events
+  deferred.
+- **T1 nit accepted, not fixed:** bare `asgn["cmid"/"name"/"id"]` — these fields are
+  always present in real Moodle output; harden later if ever needed.
+
+### Live verification (real telecom-paris account, gbk PowerShell console)
+- `telecom-agent ddl` → "No upcoming Moodle deadlines." (correct; summer, no future
+  due dates), exit 0.
+- `telecom-agent ddl --all` → **21 real assignments**, sorted by due, French accented
+  course names rendered correctly, `✓`/blank submission marks correct, URLs built from
+  cmid. exit 0.
+
+### Bug caught live → fixed (`5d46d67`)
+First `ddl --all` run **crashed** with `UnicodeEncodeError: 'gbk' codec can't encode
+'✓'` (the `✓`), and the em-dash garbled in the header. Root cause is broader than
+the report glyphs: **any** Télécom course name with French accents would crash on a
+legacy Windows (cp936/gbk) console. Fix = reconfigure stdout/stderr to UTF-8 at CLI
+startup (`sys.stdout.reconfigure(encoding="utf-8")`, guarded), not band-aiding the
+glyphs. 3 regression tests. This is a CLI-wide i18n robustness fix the whole fork
+needs, surfaced by the Phase 3 smoke.
+
+**Phase 3 is COMPLETE + live-verified.** Next: Phase 4 (SynapseS schedule via
+`/calendar/events-fc` JSON + grades via `/liste-notes/<id>` HTML, using the
+ENT-SESSION/TPTauth cookies already in `sessions/<id>.json`).
