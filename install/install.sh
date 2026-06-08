@@ -2,8 +2,9 @@
 
 set -euo pipefail
 
+# This script lives in <repo>/install/ ; the project root is its parent.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-PROJECT_DIR="$SCRIPT_DIR"
+PROJECT_DIR="$(dirname -- "$SCRIPT_DIR")"
 PYTHON_CMD="python3"
 INSTALL_PLAYWRIGHT=1
 RUN_SETUP=1
@@ -11,7 +12,7 @@ FORCE_RECREATE_VENV=0
 
 print_help() {
   cat <<'EOF'
-SJTU Agent 一键安装脚本
+Telecom Agent 一键安装脚本
 
 用法:
   ./install.sh [选项]
@@ -19,14 +20,14 @@ SJTU Agent 一键安装脚本
 选项:
   --python <cmd>          指定 Python 可执行文件，默认 python3
   --skip-playwright       跳过 Playwright Chromium 安装
-  --no-setup              安装完成后不自动启动 sjtu-agent setup
+  --no-setup              安装完成后不自动启动 telecom-agent setup
   --force-recreate-venv   强制重建 .venv
   -h, --help              显示帮助
 EOF
 }
 
 log() {
-  printf '\n[%s] %s\n' "sjtu-agent-install" "$*"
+  printf '\n[%s] %s\n' "telecom-agent-install" "$*"
 }
 
 fail() {
@@ -63,7 +64,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -f "$PROJECT_DIR/pyproject.toml" ]] || fail "请从仓库根目录运行这个脚本。"
+[[ -f "$PROJECT_DIR/pyproject.toml" ]] || fail "在 $PROJECT_DIR 找不到 pyproject.toml（应为仓库根目录）。请重新 clone 仓库后运行 install/install.sh。"
 command -v "$PYTHON_CMD" >/dev/null 2>&1 || fail "未找到 Python: $PYTHON_CMD"
 
 "$PYTHON_CMD" - <<'PY'
@@ -94,7 +95,7 @@ fi
 log "升级 pip"
 "$VENV_PY" -m pip install --upgrade pip
 
-log "安装 SJTU Agent"
+log "安装 Telecom Agent"
 "$VENV_PY" -m pip install -e "$PROJECT_DIR"
 
 if [[ $INSTALL_PLAYWRIGHT -eq 1 ]]; then
@@ -104,15 +105,15 @@ fi
 
 # ── 将 .venv/bin 加入 PATH（写入 shell rc 文件）──────────────────────────────
 VENV_BIN="$VENV_DIR/bin"
-EXPORT_LINE="export PATH=\"$VENV_BIN:\$PATH\"  # sjtu-agent"
+EXPORT_LINE="export PATH=\"$VENV_BIN:\$PATH\"  # telecom-agent"
 
 add_to_shell_rc() {
   local rc="$1"
-  if [[ -f "$rc" ]] && grep -qF "sjtu-agent" "$rc" 2>/dev/null; then
+  if [[ -f "$rc" ]] && grep -qF "telecom-agent" "$rc" 2>/dev/null; then
     log "PATH 设置已存在于 $rc，跳过"
     return
   fi
-  printf '\n# Added by sjtu-agent install.sh\n%s\n' "$EXPORT_LINE" >> "$rc"
+  printf '\n# Added by telecom-agent install.sh\n%s\n' "$EXPORT_LINE" >> "$rc"
   log "已将 .venv/bin 加入 PATH → $rc"
 }
 
@@ -134,8 +135,8 @@ if [[ $ADDED_TO_RC -eq 0 ]]; then
 fi
 
 if [[ $RUN_SETUP -eq 1 ]]; then
-  log "启动 sjtu-agent setup"
-  exec "$VENV_BIN/sjtu-agent" setup
+  log "启动 telecom-agent setup"
+  exec "$VENV_BIN/telecom-agent" setup
 fi
 
 cat <<EOF
@@ -143,9 +144,9 @@ cat <<EOF
 安装完成。
 
 新开一个终端（或运行 source ~/.zshrc）后，直接输入：
-  sjtu-agent         # 启动主对话
-  sjtu-agent setup   # 重新配置
-  sjtu-agent doctor  # 检查环境状态
+  telecom-agent         # 启动主对话
+  telecom-agent setup   # 重新配置
+  telecom-agent doctor  # 检查环境状态
 
 如果当前终端想立即使用，运行：
   export PATH="$VENV_BIN:\$PATH"
