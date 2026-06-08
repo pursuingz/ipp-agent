@@ -12,17 +12,17 @@ FORCE_RECREATE_VENV=0
 
 print_help() {
   cat <<'EOF'
-Telecom Agent 一键安装脚本
+Telecom Agent installer
 
-用法:
-  ./install.sh [选项]
+Usage:
+  ./install.sh [options]
 
-选项:
-  --python <cmd>          指定 Python 可执行文件，默认 python3
-  --skip-playwright       跳过 Playwright Chromium 安装
-  --no-setup              安装完成后不自动启动 telecom-agent setup
-  --force-recreate-venv   强制重建 .venv
-  -h, --help              显示帮助
+Options:
+  --python <cmd>          Python executable to use (default: python3)
+  --skip-playwright       Skip Playwright Chromium installation
+  --no-setup              Do not run telecom-agent setup after installation
+  --force-recreate-venv   Force recreate the .venv virtual environment
+  -h, --help              Show this help message
 EOF
 }
 
@@ -38,7 +38,7 @@ fail() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --python)
-      [[ $# -ge 2 ]] || fail "--python 需要一个参数"
+      [[ $# -ge 2 ]] || fail "--python requires an argument"
       PYTHON_CMD="$2"
       shift 2
       ;;
@@ -59,62 +59,62 @@ while [[ $# -gt 0 ]]; do
       exit 0
       ;;
     *)
-      fail "未知参数: $1"
+      fail "Unknown argument: $1"
       ;;
   esac
 done
 
-[[ -f "$PROJECT_DIR/pyproject.toml" ]] || fail "在 $PROJECT_DIR 找不到 pyproject.toml（应为仓库根目录）。请重新 clone 仓库后运行 install/install.sh。"
-command -v "$PYTHON_CMD" >/dev/null 2>&1 || fail "未找到 Python: $PYTHON_CMD"
+[[ -f "$PROJECT_DIR/pyproject.toml" ]] || fail "pyproject.toml not found in $PROJECT_DIR (expected the repository root). Re-clone the repo and run install/install.sh."
+command -v "$PYTHON_CMD" >/dev/null 2>&1 || fail "Python not found: $PYTHON_CMD"
 
 "$PYTHON_CMD" - <<'PY'
 import sys
 
 if sys.version_info < (3, 10):
-    raise SystemExit("Python 3.10 或更高版本是必需的。")
+    raise SystemExit("Python 3.10 or higher is required.")
 PY
 
 VENV_DIR="$PROJECT_DIR/.venv"
 VENV_PY="$VENV_DIR/bin/python"
 
 if [[ $FORCE_RECREATE_VENV -eq 1 && -d "$VENV_DIR" ]]; then
-  log "按要求重建虚拟环境: $VENV_DIR"
+  log "Recreating virtual environment as requested: $VENV_DIR"
   rm -rf "$VENV_DIR"
 fi
 
 if [[ -d "$VENV_DIR" && ! -x "$VENV_PY" ]]; then
-  log "检测到损坏的虚拟环境，准备重建: $VENV_DIR"
+  log "Detected broken virtual environment, recreating: $VENV_DIR"
   rm -rf "$VENV_DIR"
 fi
 
 if [[ ! -d "$VENV_DIR" ]]; then
-  log "创建虚拟环境: $VENV_DIR"
+  log "Creating virtual environment: $VENV_DIR"
   "$PYTHON_CMD" -m venv "$VENV_DIR"
 fi
 
-log "升级 pip"
+log "Upgrading pip"
 "$VENV_PY" -m pip install --upgrade pip
 
-log "安装 Telecom Agent"
+log "Installing Telecom Agent"
 "$VENV_PY" -m pip install -e "$PROJECT_DIR"
 
 if [[ $INSTALL_PLAYWRIGHT -eq 1 ]]; then
-  log "安装 Playwright Chromium"
+  log "Installing Playwright Chromium"
   "$VENV_PY" -m playwright install chromium
 fi
 
-# ── 将 .venv/bin 加入 PATH（写入 shell rc 文件）──────────────────────────────
+# ── Add .venv/bin to PATH (written into the shell rc file) ───────────────────
 VENV_BIN="$VENV_DIR/bin"
 EXPORT_LINE="export PATH=\"$VENV_BIN:\$PATH\"  # telecom-agent"
 
 add_to_shell_rc() {
   local rc="$1"
   if [[ -f "$rc" ]] && grep -qF "telecom-agent" "$rc" 2>/dev/null; then
-    log "PATH 设置已存在于 $rc，跳过"
+    log "PATH entry already present in $rc, skipping"
     return
   fi
   printf '\n# Added by telecom-agent install.sh\n%s\n' "$EXPORT_LINE" >> "$rc"
-  log "已将 .venv/bin 加入 PATH → $rc"
+  log "Added .venv/bin to PATH -> $rc"
 }
 
 ADDED_TO_RC=0
@@ -130,24 +130,24 @@ elif [[ -f "$HOME/.bashrc" ]]; then
   ADDED_TO_RC=1
 fi
 if [[ $ADDED_TO_RC -eq 0 ]]; then
-  log "未找到 ~/.zshrc / ~/.bash_profile，请手动将以下行添加到你的 shell 配置文件："
+  log "No ~/.zshrc / ~/.bash_profile found. Add the following line to your shell rc file manually:"
   echo "  $EXPORT_LINE"
 fi
 
 if [[ $RUN_SETUP -eq 1 ]]; then
-  log "启动 telecom-agent setup"
+  log "Launching telecom-agent setup"
   exec "$VENV_BIN/telecom-agent" setup
 fi
 
 cat <<EOF
 
-安装完成。
+Installation complete.
 
-新开一个终端（或运行 source ~/.zshrc）后，直接输入：
-  telecom-agent         # 启动主对话
-  telecom-agent setup   # 重新配置
-  telecom-agent doctor  # 检查环境状态
+Open a new terminal (or run 'source ~/.zshrc'), then run:
+  telecom-agent         # start the main chat
+  telecom-agent setup   # re-run configuration
+  telecom-agent doctor  # check environment status
 
-如果当前终端想立即使用，运行：
+To use it right away in the current terminal, run:
   export PATH="$VENV_BIN:\$PATH"
 EOF
