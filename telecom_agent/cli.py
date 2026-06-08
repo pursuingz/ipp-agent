@@ -696,7 +696,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _force_utf8_stdio() -> None:
+    """Emit UTF-8 on stdout/stderr regardless of the console's locale codepage.
+
+    Telecom/IP-Paris course names carry French accents (é, è, à …) and the DDL
+    report uses glyphs like ✓ and —; on a legacy Windows console (cp936/gbk)
+    printing any of these otherwise raises UnicodeEncodeError. Python's
+    TextIOWrapper.reconfigure (3.7+) lets us switch the encoding in place.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8")
+            except (ValueError, OSError):
+                pass  # detached/redirected stream that can't be reconfigured
+
+
 def main(argv: list[str] | None = None) -> int:
+    _force_utf8_stdio()
     parser = build_parser()
     args, unknown = parser.parse_known_args(argv)
     from telecom_agent import i18n
