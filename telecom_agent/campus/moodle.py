@@ -3,8 +3,15 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import requests
+
+# ---------------------------------------------------------------------------
+# Timezone constant for IP-Paris schools
+# ---------------------------------------------------------------------------
+
+PARIS_TZ = ZoneInfo("Europe/Paris")
 
 
 # ---------------------------------------------------------------------------
@@ -137,4 +144,81 @@ def fetch_submitted_map(
     for aid in assignids:
         payload = _ws_call(base_url, token, "mod_assign_get_submission_status", assignid=aid)
         result[aid] = parse_submission_status(payload)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Per-school DDL fetch (T3 orchestration glue)
+# ---------------------------------------------------------------------------
+
+def moodle_ddls(
+    school,
+    session: dict | None,
+    *,
+    include_past: bool = False,
+    now: datetime.datetime | None = None,
+) -> list[dict]:
+    """Fetch Moodle DDLs for a single school and return a tagged list of dicts.
+
+    Args:
+        school:       A School dataclass instance (must have .id, .moodle_base_url).
+        session:      Session dict with 'ws_token' key; pass {} or None if absent.
+        include_past: If False (default), assignments with due < now are filtered out.
+        now:          Reference datetime for the past/future filter.  If None,
+                      defaults to datetime.datetime.now(PARIS_TZ).  Provide a
+                      fixed value in tests to avoid depending on the wall clock.
+
+    Returns:
+        List of dicts, each with keys:
+            platform, school, course, name, due, submitted, url, cmid, assignid.
+
+    Raises:
+        MoodleAuthError: if ws_token is empty/missing or moodle_base_url is empty.
+        MoodleAuthError/MoodleWSError: propagated from _ws_call / fetch_submitted_map.
+
+    Callers must pass the session in; this function does NOT call load_session.
+    This function handles a single school; multi-school iteration is T4's job.
+    """
+    token: str = (session or {}).get("ws_token") or ""
+    base: str = school.moodle_base_url or ""
+
+    if not token or not base:
+        raise MoodleAuthError(
+            f"no Moodle WS token for school '{school.id}' — "
+            f"run `telecom-agent login --school {school.id}`"
+        )
+
+    if now is None:
+        now = datetime.datetime.now(PARIS_TZ)
+
+    # Fetch and parse all assignments (duedate==0 already skipped by parse_assignments)
+    raw_payload = _ws_call(base, token, "mod_assign_get_assignments")
+    assignments = parse_assignments(raw_payload, base, tz=PARIS_TZ)
+
+    # Filter by due date
+    if include_past:
+        survivors = assignments
+    else:
+        survivors = [a for a in assignments if a["due"] >= now]
+
+    # Fetch submission status only for survivors
+    assignids = [a["assignid"] for a in survivors]
+    submitted_map = fetch_submitted_map(base, token, assignids)
+
+    # Tag each surviving item with platform, school, submitted
+    result: list[dict] = []
+    for a in survivors:
+        aid = a["assignid"]
+        result.append({
+            "platform": "Moodle",
+            "school": school.id,
+            "course": a["course"],
+            "name": a["name"],
+            "due": a["due"],
+            "submitted": submitted_map.get(aid, False),
+            "url": a["url"],
+            "cmid": a["cmid"],
+            "assignid": aid,
+        })
+
     return result
