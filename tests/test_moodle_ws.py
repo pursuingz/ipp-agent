@@ -13,6 +13,8 @@ from telecom_agent.campus.moodle import (
     MoodleWSError,
     _ws_call,
     parse_assignments,
+    parse_submission_status,
+    fetch_submitted_map,
 )
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "moodle_assignments.json"
@@ -223,3 +225,134 @@ def test_ws_call_success_list_passthrough(monkeypatch):
     )
     result = _ws_call(BASE_URL, "valid-token", "core_course_get_courses")
     assert result == body
+
+
+# ---------------------------------------------------------------------------
+# T2: parse_submission_status — pure function tests
+# ---------------------------------------------------------------------------
+
+_SUBMITTED_PAYLOAD = {
+    "lastattempt": {
+        "submission": {"status": "submitted", "timemodified": 1700000001},
+        "graded": True,
+    },
+    "assignmentdata": {},
+    "warnings": [],
+}
+
+_NEW_PAYLOAD = {
+    "lastattempt": {
+        "submission": {"status": "new", "timemodified": 0},
+        "graded": False,
+    },
+    "assignmentdata": {},
+    "warnings": [],
+}
+
+
+def test_parse_submission_status_submitted():
+    assert parse_submission_status(_SUBMITTED_PAYLOAD) is True
+
+
+def test_parse_submission_status_new():
+    assert parse_submission_status(_NEW_PAYLOAD) is False
+
+
+def test_parse_submission_status_missing_lastattempt():
+    """No lastattempt key at all — must return False without KeyError."""
+    assert parse_submission_status({"assignmentdata": {}, "warnings": []}) is False
+
+
+def test_parse_submission_status_missing_submission():
+    """lastattempt present but no submission key — must return False."""
+    payload = {"lastattempt": {"graded": False}, "warnings": []}
+    assert parse_submission_status(payload) is False
+
+
+def test_parse_submission_status_empty_submission():
+    """lastattempt.submission is empty dict — must return False."""
+    payload = {"lastattempt": {"submission": {}, "graded": False}, "warnings": []}
+    assert parse_submission_status(payload) is False
+
+
+# ---------------------------------------------------------------------------
+# T2: fetch_submitted_map — monkeypatched _ws_call tests
+# ---------------------------------------------------------------------------
+
+def _make_status_payload(status: str) -> dict:
+    return {
+        "lastattempt": {
+            "submission": {"status": status, "timemodified": 1700000000},
+            "graded": status == "submitted",
+        },
+        "assignmentdata": {},
+        "warnings": [],
+    }
+
+
+def test_fetch_submitted_map_empty_list(monkeypatch):
+    """Empty assignids → {} with zero WS calls."""
+    calls = []
+
+    def fake_ws_call(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {}
+
+    monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake_ws_call)
+    result = fetch_submitted_map(BASE_URL, "tok", [])
+    assert result == {}
+    assert len(calls) == 0
+
+
+def test_fetch_submitted_map_single_submitted(monkeypatch):
+    canned = {20001: _make_status_payload("submitted")}
+
+    def fake_ws_call(base_url, token, wsfunction, **params):
+        aid = params["assignid"]
+        return canned[aid]
+
+    monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake_ws_call)
+    result = fetch_submitted_map(BASE_URL, "tok", [20001])
+    assert result == {20001: True}
+
+
+def test_fetch_submitted_map_single_new(monkeypatch):
+    canned = {20002: _make_status_payload("new")}
+
+    def fake_ws_call(base_url, token, wsfunction, **params):
+        aid = params["assignid"]
+        return canned[aid]
+
+    monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake_ws_call)
+    result = fetch_submitted_map(BASE_URL, "tok", [20002])
+    assert result == {20002: False}
+
+
+def test_fetch_submitted_map_multiple_ids(monkeypatch):
+    """Each id mapped correctly; _ws_call called exactly once per id."""
+    canned = {
+        20001: _make_status_payload("submitted"),
+        20002: _make_status_payload("new"),
+        20003: _make_status_payload("submitted"),
+    }
+    call_log = []
+
+    def fake_ws_call(base_url, token, wsfunction, **params):
+        call_log.append(params["assignid"])
+        return canned[params["assignid"]]
+
+    monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake_ws_call)
+    result = fetch_submitted_map(BASE_URL, "tok", [20001, 20002, 20003])
+    assert result == {20001: True, 20002: False, 20003: True}
+    assert sorted(call_log) == [20001, 20002, 20003]
+
+
+def test_fetch_submitted_map_auth_error_propagates(monkeypatch):
+    """MoodleAuthError from _ws_call must propagate out of fetch_submitted_map."""
+
+    def fake_ws_call(*args, **kwargs):
+        raise MoodleAuthError("Token expired")
+
+    monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake_ws_call)
+    with pytest.raises(MoodleAuthError):
+        fetch_submitted_map(BASE_URL, "bad-token", [20001])
