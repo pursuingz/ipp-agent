@@ -594,9 +594,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "--lang",
-        choices=["en", "fr"],
+        choices=["en", "fr", "zh"],
         default=None,
-        help="UI language (en/fr); overrides config.json `language`",
+        help="UI language (en/fr/zh); overrides config.json `language`",
     )
     subparsers = parser.add_subparsers(dest="command")
 

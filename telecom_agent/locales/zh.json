@@ -1,0 +1,6 @@
+{
+  "cli.ready": "已就绪，请输入消息。",
+  "cli.unknown_backend": "未知后端：{name}",
+  "cli.no_api_key": "未配置 LLM API 密钥。请运行 `telecom-agent setup`。",
+  "setup.choose_backend": "选择一个 LLM 后端（兼容 OpenAI 的 base_url + api_key + model）："
+}

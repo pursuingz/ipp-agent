@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-_SUPPORTED = ("en", "fr")
+_SUPPORTED = ("en", "fr", "zh")
 _DEFAULT = "en"
 _LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 

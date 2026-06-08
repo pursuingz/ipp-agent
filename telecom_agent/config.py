@@ -159,7 +159,7 @@ class ConfigStore:
     @property
     def language(self) -> str:
         lang = str(self.get("language", "en")).strip().lower()
-        return lang if lang in ("en", "fr") else "en"
+        return lang if lang in ("en", "fr", "zh") else "en"
 
     # ── Multi-school registry ───────────────────────────────────────────
     def schools(self) -> dict[str, School]:
