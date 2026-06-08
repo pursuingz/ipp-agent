@@ -23,6 +23,30 @@ def build_saml_login_url(moodle_base_url: str, saml_idp: str) -> str:
     return f"{base}/auth/saml2/login.php?idp={saml_idp}&passive=off"
 
 
+def _accept_consent(page, *, timeout: int = 8000) -> bool:
+    """Click "Accepter" on the cerbère SAML attribute-release consent page.
+
+    After the password, the IdP may interpose a consent page asking to release
+    the user's attributes to the service provider (button
+    ``<button name="consent" value="yes">Accepter</button>``).  Until accepted,
+    the SAML assertion is never POSTed back and the Moodle session is never
+    established (so ``launch.php`` bounces to ``/login`` and no WS token issues).
+    Ticks ``#remember`` so a reused context is not re-prompted.  Returns True if
+    a consent page was found and accepted, False if none appeared in *timeout*.
+    """
+    try:
+        page.wait_for_selector("button[name='consent'][value='yes']", timeout=timeout)
+    except Exception:
+        return False  # no consent page (already remembered / not required)
+    try:
+        if page.query_selector("#remember"):
+            page.check("#remember")
+    except Exception:
+        pass  # remember is a convenience only
+    page.click("button[name='consent'][value='yes']")
+    return True
+
+
 def _login_synapses(page, synapses_base_url: str, idp: str) -> None:
     """Complete the SynapseS Shibboleth WAYF so the session cookies are authed.
 
@@ -97,7 +121,9 @@ def login_school(school: School, *, headless: bool = True) -> dict:
         page.fill(CERBERE_FIELDS["password"], password)
         page.press(CERBERE_FIELDS["password"], "Enter")
 
-        # 2) wait until we are back on the Moodle domain (SAML assertion posted)
+        # 2) accept the cerbère SAML attribute-release consent (if shown), then
+        #    wait until the assertion is POSTed back to the Moodle domain.
+        _accept_consent(page)
         try:
             page.wait_for_url("**/moodle.ip-paris.fr/**", timeout=30000)
         except Exception:
