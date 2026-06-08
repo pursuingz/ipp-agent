@@ -8,6 +8,8 @@ from pathlib import Path
 
 from telecom_agent import __version__
 from telecom_agent.campus.ddl import collect_ddls
+from telecom_agent.campus.grades import collect_grades
+from telecom_agent.campus.schedule import collect_schedule
 from telecom_agent.config import cfg
 from telecom_agent.paths import describe_runtime_paths
 from telecom_agent.scheduler import available_service_names, current_platform_name, install_daemons
@@ -311,6 +313,87 @@ def _cmd_ddl(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_ymd(value: str):
+    """argparse type: parse a YYYY-MM-DD string into a datetime.date."""
+    import datetime
+    try:
+        return datetime.datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a YYYY-MM-DD date, got '{value}'")
+
+
+def _filter_enabled_schools(args: argparse.Namespace):
+    """Resolve cfg.enabled_schools() filtered by an optional --school.
+
+    Returns the school list, or None if the selection is empty/invalid (a
+    message is printed in that case so the caller can just `return 1`).
+    """
+    schools = cfg.enabled_schools()
+    if getattr(args, "school", None):
+        schools = [s for s in schools if s.id == args.school]
+        if not schools:
+            print(f"No enabled school with id '{args.school}'. "
+                  f"Check config.json 'schools'.")
+            return None
+    if not schools:
+        print("No enabled schools configured. Add them under 'schools' in config.json.")
+        return None
+    return schools
+
+
+def _cmd_schedule(args: argparse.Namespace) -> int:
+    schools = _filter_enabled_schools(args)
+    if schools is None:
+        return 1
+
+    start = getattr(args, "from_date", None)
+    end = getattr(args, "to_date", None)
+    items = collect_schedule(schools=schools, start=start, end=end)
+
+    if not items:
+        print("No classes in the selected window.")
+        return 0
+
+    print(f"{'When':<24}  {'Room':<16}  {'School':<12}  Course")
+    print("-" * 78)
+    for item in items:
+        start_dt = item["start"]
+        when = f"{start_dt.strftime('%a %d %b %H:%M')}–{item['end'].strftime('%H:%M')}"
+        room = item["room"] or "—"
+        school = item["school"]
+        course = item.get("description") or item["title"]
+        etype = item.get("type") or ""
+        suffix = f"  ({etype})" if etype else ""
+        print(f"{when:<24}  {room:<16}  {school:<12}  {course}{suffix}")
+    return 0
+
+
+def _cmd_grades(args: argparse.Namespace) -> int:
+    schools = _filter_enabled_schools(args)
+    if schools is None:
+        return 1
+
+    rows = collect_grades(schools=schools)
+
+    if not rows:
+        print("No grades found.")
+        return 0
+
+    print(f"{'Code':<16}  {'Période':<10}  {'Coeff':>5}  {'Note':>6}  "
+          f"{'ECTS':>7}  {'School':<12}  Course")
+    print("-" * 92)
+    for r in rows:
+        note = r.get("note") or "—"
+        ects = r.get("ects") or "—"
+        coeff = r.get("coeff") or "—"
+        period = r.get("period") or "—"
+        school = r["school"]
+        course = r.get("title") or r.get("code") or ""
+        print(f"{r['code']:<16}  {period:<10}  {coeff:>5}  {note:>6}  "
+              f"{ects:>7}  {school:<12}  {course}")
+    return 0
+
+
 def _cmd_daily_report(args: argparse.Namespace) -> int:
     passthru = list(args.script_args) if args.script_args else []
     if getattr(args, "type", "evening") != "evening":
@@ -529,6 +612,16 @@ def build_parser() -> argparse.ArgumentParser:
     ddl_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
     ddl_p.add_argument("--all", action="store_true", help="include past/already-due assignments")
     ddl_p.set_defaults(func=_cmd_ddl)
+    sched_p = subparsers.add_parser("schedule", help="aggregate the SynapseS class schedule across enabled schools")
+    sched_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
+    sched_p.add_argument("--from", dest="from_date", type=_parse_ymd, default=None,
+                         metavar="YYYY-MM-DD", help="window start date (default: this Monday)")
+    sched_p.add_argument("--to", dest="to_date", type=_parse_ymd, default=None,
+                         metavar="YYYY-MM-DD", help="window end date (default: this Sunday)")
+    sched_p.set_defaults(func=_cmd_schedule)
+    grades_p = subparsers.add_parser("grades", help="aggregate SynapseS grades across enabled schools")
+    grades_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
+    grades_p.set_defaults(func=_cmd_grades)
     daily_rpt = subparsers.add_parser("daily-report", help="generate or send the daily report")
     daily_rpt.add_argument("--type", choices=["morning", "noon", "evening"],
                            default="evening", help="report type")
