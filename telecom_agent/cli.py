@@ -62,7 +62,14 @@ def _run_module(module_name: str, script_args: list[str] | None = None) -> int:
         sys.argv = old_argv
 
 
-def _cmd_doctor(_: argparse.Namespace) -> int:
+def _probe_all_schools() -> dict:
+    """Active session probe for every enabled school (needs network)."""
+    from telecom_agent.config import cfg
+    from telecom_agent.campus.status import probe_school
+    return {s.id: probe_school(s) for s in cfg.enabled_schools()}
+
+
+def _cmd_doctor(args: argparse.Namespace) -> int:
     import agent
 
     payload = {
@@ -70,6 +77,8 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
         "paths": describe_runtime_paths(),
         "setup": agent.tool_check_setup(),
     }
+    if getattr(args, "check", False):
+        payload["campus_probe"] = _probe_all_schools()
     print_json(payload)
     return 0
 
@@ -742,6 +751,8 @@ def build_parser() -> argparse.ArgumentParser:
     install_daemons_parser.set_defaults(func=_cmd_install_daemons)
 
     doctor = subparsers.add_parser("doctor", help="print runtime paths and setup status")
+    doctor.add_argument("--check", action="store_true",
+                        help="actively probe each school's Moodle/SynapseS session (needs network)")
     doctor.set_defaults(func=_cmd_doctor)
 
     update_parser = subparsers.add_parser(

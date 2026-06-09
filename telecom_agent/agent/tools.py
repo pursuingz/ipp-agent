@@ -1297,6 +1297,16 @@ def _serialize_lab(lab: dict | None) -> dict | None:
     }
 
 
+def _campus_setup_status() -> dict:
+    """Passive per-school session state for the enabled schools (no network)."""
+    try:
+        from telecom_agent.config import cfg as _cfg
+        from telecom_agent.campus.status import session_status
+        return {s.id: session_status(s) for s in _cfg.enabled_schools()}
+    except Exception as exc:  # never let status reporting break check_setup
+        return {"error": str(exc)}
+
+
 def tool_check_setup() -> dict:
     env_user  = os.environ.get("JACCOUNT_USERNAME", "")
     env_pass  = os.environ.get("JACCOUNT_PASSWORD", "")
@@ -1353,6 +1363,7 @@ def tool_check_setup() -> dict:
         "course_community": {
             "has_cookies": bool(cfg.get("course_sjtu_cookies")),
         },
+        "campus": _campus_setup_status(),
         "config_file_exists": CONFIG_PATH.exists(),
     }
 
