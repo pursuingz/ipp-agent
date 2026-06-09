@@ -63,7 +63,7 @@ logger = logging.getLogger("wechat_bot")
 ILINK_BASE = "https://ilinkai.weixin.qq.com"
 
 _ANSI_RE = re.compile(r'\x1b\[[0-9;]*[mKABCDEFGHJKST]')
-_TMP_DIR = Path(tempfile.mkdtemp(prefix="sjtu_wechat_"))
+_TMP_DIR = Path(tempfile.mkdtemp(prefix="telecom_wechat_"))
 
 
 # ── ilink HTTP 客户端 ──────────────────────────────────────────────────────────
@@ -253,36 +253,12 @@ def _get_or_create_session() -> dict:
     return _sess
 
 
-def _build_date_ctx() -> str:
-    now   = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=8)))
-    year  = now.year
-    month = now.month
-    if month >= 9:
-        cur_xnm, cur_xqm   = year,     "1"
-        prev_xnm, prev_xqm = year - 1, "2"
-    elif month <= 6:
-        cur_xnm, cur_xqm   = year - 1, "2"
-        prev_xnm, prev_xqm = year - 1, "1"
-    else:
-        cur_xnm, cur_xqm   = year - 1, "3"
-        prev_xnm, prev_xqm = year - 1, "2"
-    return (
-        f"\n\n## 当前时间（每轮自动刷新）\n"
-        f"现在：{now.strftime('%Y年%m月%d日 %H:%M')}，星期{'一二三四五六日'[now.weekday()]}。\n"
-        f"当前学期：{cur_xnm}-{cur_xnm+1}学年第{cur_xqm}学期。\n"
-        f"「上学期」={prev_xnm}-{prev_xnm+1}学年第{prev_xqm}学期"
-        f"（query_grades: year='{prev_xnm}', semester='{prev_xqm}'）。\n"
-        f"「本学期」={cur_xnm}-{cur_xnm+1}学年第{cur_xqm}学期"
-        f"（query_grades: year='{cur_xnm}', semester='{cur_xqm}'）。"
-    )
-
-
 def _init_messages(sess: dict) -> None:
     if sess["messages"]:
         return
     sess["messages"].append({
         "role": "system",
-        "content": agent.SYSTEM_PROMPT + _build_date_ctx(),
+        "content": agent.SYSTEM_PROMPT + agent.build_date_context(),
     })
 
 
@@ -290,7 +266,7 @@ def _capture_turn(sess: dict, user_text: str) -> str:
     """运行一轮对话，返回 Agent 回复文本。"""
     _init_messages(sess)
     if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + _build_date_ctx()
+        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context()
     sess["messages"].append({"role": "user", "content": user_text})
 
     buf = io.StringIO()
@@ -333,7 +309,7 @@ def _model_supports_vision(model: str) -> bool:
 def _capture_turn_multimodal(sess: dict, content: list) -> str:
     _init_messages(sess)
     if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + _build_date_ctx()
+        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context()
     sess["messages"].append({"role": "user", "content": content})
 
     buf = io.StringIO()
@@ -704,7 +680,7 @@ def run_bot(client: ILinkClient) -> None:
         startup_time = _dt.datetime.now().strftime("%H:%M")
         try:
             client.send(
-                f"✅ SJTU Agent 已上线  {startup_time}\n直接发消息开始对话。",
+                f"✅ Telecom Agent 已上线  {startup_time}\n直接发消息开始对话。",
                 to_user_id=to_user,
                 context_token=ctx_token,
             )
@@ -795,7 +771,7 @@ def send_reminder_via_wechat(title: str, subtitle: str, body: str) -> None:
 # ── 入口 ──────────────────────────────────────────────────────────────────────
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="SJTU Agent 微信 Bot (ilink 协议)")
+    parser = argparse.ArgumentParser(description="Telecom Agent 微信 Bot (ilink 协议)")
     parser.add_argument("--login",  action="store_true", help="强制重新扫码登录")
     parser.add_argument("--test",   action="store_true", help="测试 token 连通性后退出")
     parser.add_argument("--push",   metavar="MSG",       help="主动推送一条消息后退出")

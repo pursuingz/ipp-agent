@@ -1,5 +1,7 @@
 """telecom_agent/agent/__init__.py — 统一导出接口。"""
-from telecom_agent.agent.prompts import SYSTEM_PROMPT, _TOOL_LABELS, build_system_prompt
+from telecom_agent.agent.prompts import (
+    SYSTEM_PROMPT, _TOOL_LABELS, build_system_prompt, build_date_context,
+)
 from telecom_agent.agent.tools import (
     TOOLS, run_tool,
     tool_check_setup, tool_get_ddls, tool_get_grades,

@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 
 from telecom_agent.paths import AGENT_CONFIG_PATH, ENV_PATH, DDL_CACHE_PATH
 from telecom_agent.terminal_ui import print_markdown_message, print_rule
-from telecom_agent.agent.prompts import SYSTEM_PROMPT
+from telecom_agent.agent.prompts import SYSTEM_PROMPT, build_date_context
 from telecom_agent.agent.runner import _make_client, _run_one_turn, _is_anthropic_model, Spinner
 from telecom_agent.agent.tools import TOOLS, run_tool, _fetch_ddls_parallel, _ddl_cache_get, tool_check_setup, _load_reminders
 
@@ -295,38 +295,7 @@ def setup_agent_config() -> dict:
 
 
 def chat_loop(client, model: str):
-    import datetime as _dt
-    _now = _dt.datetime.now()
-    _year = _now.year
-    _month = _now.month
-    # 判断当前学期：9-1月=第1学期(秋), 2-6月=第2学期(春), 7-8月=第3学期(夏)
-    if _month >= 9:
-        _cur_xnm = _year       # 如 2025（即2025-2026学年）
-        _cur_xqm = "1"
-        _prev_xnm = _year - 1  # 上学期 = 上一学年第2学期
-        _prev_xqm = "2"
-    elif _month <= 6:
-        _cur_xnm = _year - 1   # 如 2025（即2025-2026学年）
-        _cur_xqm = "2"
-        _prev_xnm = _year - 1  # 上学期 = 同一学年第1学期
-        _prev_xqm = "1"
-    else:  # 7-8月
-        _cur_xnm = _year - 1
-        _cur_xqm = "3"
-        _prev_xnm = _year - 1
-        _prev_xqm = "2"
-
-    _date_ctx = (
-        f"\n\n## 当前时间（自动注入，每次对话刷新）\n"
-        f"现在：{_now.strftime('%Y年%m月%d日 %H:%M')}，星期{'一二三四五六日'[_now.weekday()]}。\n"
-        f"当前学期：{_cur_xnm}-{_cur_xnm+1}学年第{_cur_xqm}学期。\n"
-        f"「上学期」= {_prev_xnm}-{_prev_xnm+1}学年第{_prev_xqm}学期"
-        f"（query_grades: year='{_prev_xnm}', semester='{_prev_xqm}'）。\n"
-        f"「本学期」= {_cur_xnm}-{_cur_xnm+1}学年第{_cur_xqm}学期"
-        f"（query_grades: year='{_cur_xnm}', semester='{_cur_xqm}'）。\n"
-        f"「本学年」= {_cur_xnm}学年"
-        f"（query_grades: year='{_cur_xnm}', semester=''）。"
-    )
+    _date_ctx = build_date_context()
     messages = [{"role": "system", "content": SYSTEM_PROMPT + _date_ctx}]
     model_box  = [model]   # 用列表包裹使内部可修改
     client_box = [client]  # 同理，切换模型时可替换 client
@@ -341,31 +310,19 @@ def chat_loop(client, model: str):
 
     print("正在检查配置状态…", flush=True)
     setup = tool_check_setup()
-    all_ok = (
-        setup["jaccount"]["has_credentials"]
-        and setup["canvas"]["has_token"]
-        and setup["aihaoke"]["has_cookies"]
-        and setup["phycai"]["has_cookies"]
-        and setup["icourse"]["has_cookies"]
-    )
-    if all_ok:
-        uname = setup["jaccount"].get("username") or ""
-        print(f"✅ 所有平台已就绪（{uname}）\n")
-        print("输入问题继续对话，输入 quit 退出。\n")
+    # Télécom fork: the only thing the chat loop needs to start is a configured
+    # LLM. Campus platforms (Moodle / SynapseS) are set up out-of-band via
+    # `telecom-agent login`, so we no longer gate on SJTU platform cookies.
+    if setup["agent"]["configured"]:
+        print("✅ LLM 已配置，可以开始对话。\n")
     else:
-        # 有未完成配置，让 LLM 引导
-        setup_json = json.dumps(setup, ensure_ascii=False)
-        messages.append({
-            "role": "user",
-            "content": f"配置检查结果：{setup_json}\n请根据结果告知我缺少哪些配置，并引导我完成设置。",
-        })
-        _run_one_turn(client_box[0], model_box[0], messages)
-        print("输入问题继续对话，输入 quit 退出。\n")
+        print("⚠️  尚未配置 LLM，请先运行 telecom-agent setup 完成配置。\n")
+    print("输入问题继续对话，输入 quit 退出。\n")
 
     # ── 启动时检查即将到期的提醒事项（30分钟内）────────────────────────────
     import datetime as _dt2
-    _CST = _dt2.timezone(_dt2.timedelta(hours=8))
-    _now2 = _dt2.datetime.now(_CST)
+    from telecom_agent.campus.synapses import PARIS_TZ
+    _now2 = _dt2.datetime.now(PARIS_TZ)
     _soon = _now2 + _dt2.timedelta(minutes=30)
     _due_reminders = []
     for _r in _load_reminders():
@@ -376,7 +333,7 @@ def chat_loop(client, model: str):
             try:
                 _rdt = _dt2.datetime.fromisoformat(_ts)
                 if _rdt.tzinfo is None:
-                    _rdt = _rdt.replace(tzinfo=_CST)
+                    _rdt = _rdt.replace(tzinfo=PARIS_TZ)
                 if _now2 <= _rdt <= _soon:
                     _due_reminders.append(
                         f"  ⏰ 【{_r['title']}】{'开始' if _key=='start' else '结束'}"
@@ -427,7 +384,7 @@ def chat_loop(client, model: str):
             model_box[0] = updated["model"]
             # 切换协议时重置对话，避免消息格式冲突
             messages.clear()
-            messages.append({"role": "system", "content": SYSTEM_PROMPT})
+            messages.append({"role": "system", "content": SYSTEM_PROMPT + build_date_context()})
             proto = "Anthropic" if _is_anthropic_model(updated["model"]) else "OpenAI"
             print(f"  已切换到: {updated['model']}  [协议: {proto}]（已保存，对话已重置）\n")
             continue

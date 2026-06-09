@@ -95,6 +95,26 @@ def build_system_prompt(*extra_sections: str) -> str:
     return SYSTEM_PROMPT + skill_prompt + "".join(s for s in extra_sections if s)
 
 
+def build_date_context() -> str:
+    """Current Europe/Paris date/time, appended to the system prompt each turn.
+
+    Telecom fork: the campus tools (get_ddls / get_schedule / get_grades) read
+    live Moodle/SynapseS data in Europe/Paris and take no academic-term args, so
+    this only states the current date — no SJTU semester (xnm/xqm) translation
+    and no query_grades hints. Shared by the CLI chat loop and both bots.
+    """
+    import datetime as _dt
+    # Lazy import: prompts.py is imported by runner/chat_loop; keep campus out of
+    # the module-load path to avoid an import cycle.
+    from telecom_agent.campus.synapses import PARIS_TZ
+
+    now = _dt.datetime.now(PARIS_TZ)
+    return (
+        "\n\n## Current time (auto-injected, refreshed each turn)\n"
+        f"Now: {now.strftime('%Y-%m-%d %H:%M')} ({now.strftime('%A')}), Europe/Paris."
+    )
+
+
 # Short status labels shown while a tool runs. English baseline; full
 # multilingual labels are a later i18n phase.
 _TOOL_LABELS = {

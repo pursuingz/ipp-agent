@@ -35,7 +35,6 @@ from telecom_agent.paths import CONFIG_PATH
 
 import telebot
 import agent
-import ddl_checker as dc
 
 # ── 配置加载 ──────────────────────────────────────────────────────────────────
 
@@ -80,36 +79,11 @@ _TG_CTX = (
 )
 
 
-def _build_date_ctx() -> str:
-    """生成包含当前精确时间的日期上下文（每次调用都是最新时间）。"""
-    now   = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=8)))
-    year  = now.year
-    month = now.month
-    if month >= 9:
-        cur_xnm, cur_xqm   = year,     "1"
-        prev_xnm, prev_xqm = year - 1, "2"
-    elif month <= 6:
-        cur_xnm, cur_xqm   = year - 1, "2"
-        prev_xnm, prev_xqm = year - 1, "1"
-    else:
-        cur_xnm, cur_xqm   = year - 1, "3"
-        prev_xnm, prev_xqm = year - 1, "2"
-    return (
-        f"\n\n## 当前时间（每轮自动刷新）\n"
-        f"现在：{now.strftime('%Y年%m月%d日 %H:%M')}，星期{'一二三四五六日'[now.weekday()]}。\n"
-        f"当前学期：{cur_xnm}-{cur_xnm+1}学年第{cur_xqm}学期。\n"
-        f"「上学期」={prev_xnm}-{prev_xnm+1}学年第{prev_xqm}学期"
-        f"（query_grades: year='{prev_xnm}', semester='{prev_xqm}'）。\n"
-        f"「本学期」={cur_xnm}-{cur_xnm+1}学年第{cur_xqm}学期"
-        f"（query_grades: year='{cur_xnm}', semester='{cur_xqm}'）。"
-    )
-
-
 def _init_messages(sess: dict) -> None:
     """首次对话时注入 system prompt；后续每轮由 _capture_turn 刷新时间。"""
     if sess["messages"]:
         return
-    sess["messages"].append({"role": "system", "content": agent.SYSTEM_PROMPT + _build_date_ctx() + _TG_CTX})
+    sess["messages"].append({"role": "system", "content": agent.SYSTEM_PROMPT + agent.build_date_context() + _TG_CTX})
 
 
 # ── 输出捕获 ──────────────────────────────────────────────────────────────────
@@ -126,7 +100,7 @@ def _capture_turn(sess: dict, user_text: str, on_tool_result=None) -> str:
     _init_messages(sess)
     # 每轮刷新 system prompt 中的时间，避免长会话里时间过期
     if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + _build_date_ctx() + _TG_CTX
+        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context() + _TG_CTX
     sess["messages"].append({"role": "user", "content": user_text})
 
     buf = io.StringIO()
@@ -180,7 +154,7 @@ def _streamed_turn(sess: dict, user_text: str, on_progress, on_tool_result=None)
 
     _init_messages(sess)
     if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + _build_date_ctx() + _TG_CTX
+        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context() + _TG_CTX
     sess["messages"].append({"role": "user", "content": user_text})
 
     client = sess["client_box"][0]
@@ -399,13 +373,6 @@ def _streamed_turn(sess: dict, user_text: str, on_progress, on_tool_result=None)
     except Exception:
         pass
 
-    # 记录对话到 conversation_log（供用户画像更新使用）
-    try:
-        from telecom_agent.news_aggregator.profile import log_conversation
-        log_conversation(user_text, full_text)
-    except Exception:
-        pass
-
     return full_text
 
 
@@ -419,8 +386,6 @@ _QUICK_INTENTS: list[tuple["re.Pattern", str]] = [
     # 课表
     (re.compile(r"^(今天|今日)(我)?(有(什么|啥|哪些)?)?\s*课\W*$"), "schedule_today"),
     (re.compile(r"^(明天|明日)(我)?(有(什么|啥|哪些)?)?\s*课\W*$"), "schedule_tomorrow"),
-    # 物理实验
-    (re.compile(r"^(下次|下一次|下一节)\s*(物理)?实验\W*$"), "next_lab"),
     # 提醒列表
     (re.compile(r"^\s*(我的)?提醒(事项)?\s*(列表)?\W*$"), "list_reminders"),
 ]
@@ -440,14 +405,15 @@ def _try_quick_intent(user_text: str) -> tuple[str, str] | None:
                 raw = agent.run_tool("get_ddls", {})
                 return ("DDL", _format_ddls_for_telegram(raw))
             if intent == "schedule_today":
-                raw = agent.run_tool("get_schedule", {"query_type": "day", "date": "今天"})
+                # tool_get_schedule expects ISO date or ""=today (no zh keywords).
+                raw = agent.run_tool("get_schedule", {"query_type": "day", "date": ""})
                 return ("今日课表", _format_schedule_for_telegram(raw, "今天"))
             if intent == "schedule_tomorrow":
-                raw = agent.run_tool("get_schedule", {"query_type": "day", "date": "明天"})
+                import datetime as _d
+                from telecom_agent.campus.synapses import PARIS_TZ
+                _tmr = (_d.datetime.now(PARIS_TZ).date() + _d.timedelta(days=1)).isoformat()
+                raw = agent.run_tool("get_schedule", {"query_type": "day", "date": _tmr})
                 return ("明日课表", _format_schedule_for_telegram(raw, "明天"))
-            if intent == "next_lab":
-                raw = agent.run_tool("get_next_lab", {})
-                return ("下次物理实验", _format_next_lab_for_telegram(raw))
             if intent == "list_reminders":
                 raw = agent.run_tool("list_reminders", {})
                 return ("提醒事项", _format_reminders_for_telegram(raw))
@@ -456,92 +422,80 @@ def _try_quick_intent(user_text: str) -> tuple[str, str] | None:
     return None
 
 
-_PLATFORM_CN = {
-    "canvas":     "Canvas",
-    "Canvas":     "Canvas",
-    "aihaoke":    "AI 好课",
-    "icourse163": "中国大学 MOOC",
-    "icourse":    "中国大学 MOOC",
-    "phycai":     "物理实验",
-}
-
-
 def _format_ddls_for_telegram(raw_json: str) -> str:
-    """把 tool_get_ddls 的 JSON 输出渲染成 Telegram HTML。"""
+    """Render tool_get_ddls JSON (Moodle deadlines) as Telegram HTML.
+
+    Telecom contract: each item has due ('YYYY-MM-DD HH:MM') / school / course /
+    name / submitted / url. We hide submitted items and derive the remaining time
+    from `due` in Europe/Paris (tool_get_ddls already formats `due` in that zone).
+    """
     try:
         data = json.loads(raw_json)
     except Exception:
         return "❌ 获取 DDL 失败，请重试。"
-    ddls = data.get("ddls") or []
+    total = len(data.get("ddls") or [])
+    ddls = [d for d in (data.get("ddls") or []) if not d.get("submitted")]
     if not ddls:
         return "🎉 <b>没有未完成的 DDL</b>，可以放心休息了。"
+    from telecom_agent.campus.synapses import PARIS_TZ
+    now = _dt.datetime.now(PARIS_TZ).replace(tzinfo=None)
     lines = ["📋 <b>未完成 DDL</b>\n"]
     for d in ddls[:30]:
-        platform = _PLATFORM_CN.get(d.get("platform", ""), d.get("platform", ""))
+        school = (d.get("school") or "").strip()
         course = (d.get("course") or "").strip()
         name = (d.get("name") or "未命名作业").strip()
         due = d.get("due") or ""
-        hours_left = d.get("hours_left")
-        if isinstance(hours_left, (int, float)):
-            if hours_left < 24:
-                left = f"还剩 <b>{int(hours_left)} 小时</b>"
+        left = ""
+        try:
+            due_dt = _dt.datetime.strptime(due, "%Y-%m-%d %H:%M")
+            hours = (due_dt - now).total_seconds() / 3600
+            if hours < 0:
+                left = "已逾期"
+            elif hours < 24:
+                left = f"还剩 <b>{int(hours)} 小时</b>"
             else:
-                left = f"还剩 {int(hours_left/24)} 天"
-        else:
+                left = f"还剩 {int(hours / 24)} 天"
+        except Exception:
             left = ""
-        head = f"• <b>{name}</b>"
-        meta = f"  {platform} · {course}".rstrip(" ·")
-        tail = f"  📅 {due} {('· ' + left) if left else ''}".strip()
-        lines.append(head)
-        if course or platform:
-            lines.append(meta)
-        lines.append(tail)
-    if len(ddls) > 30:
-        lines.append(f"\n…共 {len(ddls)} 项，仅显示前 30 项。")
+        lines.append(f"• <b>{name}</b>")
+        meta_parts = [p for p in (school, course) if p]
+        if meta_parts:
+            lines.append("  " + " · ".join(meta_parts))
+        tail = f"  📅 {due}" + (f" · {left}" if left else "")
+        lines.append(tail.rstrip())
+    if total > 30:
+        lines.append(f"\n…共 {total} 项，仅显示前 30 项。")
     return "\n".join(lines)
 
 
 def _format_schedule_for_telegram(raw_json: str, label: str) -> str:
+    """Render tool_get_schedule JSON (SynapseS events) as Telegram HTML.
+
+    Telecom contract: data['events'], each with start ('YYYY-MM-DD HH:MM') /
+    end ('HH:MM') / room / school / course / type.
+    """
     try:
         data = json.loads(raw_json)
     except Exception:
         return "❌ 获取课表失败。"
     if data.get("error"):
         return f"❌ {data['error']}"
-    classes = data.get("classes") or data.get("items") or []
-    if not classes:
+    events = data.get("events") or []
+    if not events:
         return f"📭 <b>{label}没有课</b>。"
     lines = [f"📅 <b>{label}的课</b>\n"]
-    for c in classes:
-        name = c.get("name") or c.get("course_name") or "未知课程"
-        time_range = c.get("time") or c.get("time_range") or ""
-        room = c.get("room") or c.get("classroom") or ""
-        teacher = c.get("teacher") or ""
+    for e in events:
+        name = e.get("course") or "未知课程"
+        start = e.get("start") or ""
+        end = e.get("end") or ""
+        start_hm = start.split(" ")[-1] if start else ""
+        time_range = f"{start_hm}–{end}" if (start_hm and end) else (start_hm or end)
+        room = e.get("room") or ""
+        etype = e.get("type") or ""
         lines.append(f"• <b>{name}</b>")
-        meta_parts = [time_range, room, teacher]
-        meta = "  " + " · ".join(p for p in meta_parts if p)
-        if meta.strip():
-            lines.append(meta)
-    return "\n".join(lines)
-
-
-def _format_next_lab_for_telegram(raw_json: str) -> str:
-    try:
-        data = json.loads(raw_json)
-    except Exception:
-        return "❌ 获取实验安排失败。"
-    lab = data.get("lab") or data
-    if not lab or not (lab.get("name") or lab.get("title")):
-        return "📭 没有查到下次物理实验安排。"
-    name = lab.get("name") or lab.get("title") or ""
-    when = lab.get("time") or lab.get("start_time") or ""
-    where = lab.get("location") or lab.get("room") or ""
-    lines = [f"🧪 <b>下次物理实验</b>\n"]
-    lines.append(f"• <b>{name}</b>")
-    if when:
-        lines.append(f"  🕐 {when}")
-    if where:
-        lines.append(f"  📍 {where}")
+        meta_parts = [p for p in (time_range, room, etype) if p]
+        if meta_parts:
+            lines.append("  " + " · ".join(meta_parts))
     return "\n".join(lines)
 
 
@@ -757,37 +711,13 @@ def cmd_start(msg):
     if not _is_authorized(chat_id, msg):
         return
     bot.reply_to(msg, (
-        "🤖 <b>SJTU Agent</b>\n\n"
+        "🤖 <b>Telecom Agent</b>\n\n"
         "直接发消息开始对话。\n\n"
         "<b>命令：</b>\n"
-        "/report — 立即生成今日学习日报\n"
         "/reset — 重置对话历史\n"
         "/reminders — 查看提醒事项\n"
         "/id — 显示你的 chat_id"
     ), parse_mode="HTML")
-
-
-@bot.message_handler(commands=["report"])
-def cmd_report(msg):
-    chat_id = msg.chat.id
-    if not _is_authorized(chat_id, msg):
-        return
-    bot.send_chat_action(chat_id, "typing")
-    stop_typing = threading.Event()
-    typing_thread = threading.Thread(
-        target=_keep_typing, args=(chat_id, stop_typing), daemon=True
-    )
-    typing_thread.start()
-    def run_report():
-        try:
-            import daily_report
-            report = daily_report.build_report()
-            _send_chunks(chat_id, report, parse_mode="HTML")
-        except Exception as e:
-            bot.send_message(chat_id, f"❌ 生成日报出错：{e}")
-        finally:
-            stop_typing.set()
-    threading.Thread(target=run_report, daemon=True).start()
 
 
 @bot.message_handler(commands=["id"])
@@ -826,80 +756,10 @@ def cmd_reminders(msg):
     bot.reply_to(msg, "\n".join(lines), parse_mode="HTML")
 
 
-@bot.message_handler(commands=["news"])
-def cmd_news(msg):
-    """立即触发一次新闻日报采集与推送。"""
-    if not _is_authorized(msg.chat.id, msg):
-        return
-    bot.reply_to(msg, "⏳ 正在采集新闻，请稍候（约 30 秒）…")
-    def run():
-        try:
-            from telecom_agent.news_aggregator import NewsAggregator
-            from telecom_agent.agent.chat_loop import load_agent_config
-            from telecom_agent.agent.runner import _make_client
-            cfg = load_agent_config()
-            llm_client = _make_client(cfg) if cfg.get("api_key") else None
-            agg = NewsAggregator(llm_client=llm_client, model=cfg.get("model", ""))
-            _, html = agg.run()
-            _send_chunks(msg.chat.id, html, parse_mode="HTML")
-        except Exception as e:
-            bot.send_message(msg.chat.id, f"❌ 新闻采集失败：{e}")
-    threading.Thread(target=run, daemon=True).start()
-
-
-@bot.message_handler(commands=["news_block"])
-def cmd_news_block(msg):
-    """屏蔽某个新闻分类：/news_block 二手交易"""
-    if not _is_authorized(msg.chat.id, msg):
-        return
-    parts = msg.text.split(maxsplit=1)
-    if len(parts) < 2:
-        bot.reply_to(msg, "用法：/news_block <分类名>\n例如：/news_block 二手交易")
-        return
-    category = parts[1].strip()
-    try:
-        from telecom_agent.news_aggregator.profile import UserProfile
-        UserProfile().block_category(category)
-        bot.reply_to(msg, f"✅ 已屏蔽「{category}」，下次日报不再推送此类内容。")
-    except Exception as e:
-        bot.reply_to(msg, f"❌ 操作失败：{e}")
-
-
-@bot.message_handler(commands=["news_unblock"])
-def cmd_news_unblock(msg):
-    """取消屏蔽：/news_unblock 二手交易"""
-    if not _is_authorized(msg.chat.id, msg):
-        return
-    parts = msg.text.split(maxsplit=1)
-    if len(parts) < 2:
-        bot.reply_to(msg, "用法：/news_unblock <分类名>")
-        return
-    category = parts[1].strip()
-    try:
-        from telecom_agent.news_aggregator.profile import UserProfile
-        UserProfile().unblock_category(category)
-        bot.reply_to(msg, f"✅ 已取消屏蔽「{category}」。")
-    except Exception as e:
-        bot.reply_to(msg, f"❌ 操作失败：{e}")
-
-
-@bot.message_handler(commands=["news_reset"])
-def cmd_news_reset(msg):
-    """重置用户画像（保留屏蔽列表）。"""
-    if not _is_authorized(msg.chat.id, msg):
-        return
-    try:
-        from telecom_agent.news_aggregator.profile import UserProfile
-        UserProfile().reset()
-        bot.reply_to(msg, "✅ 用户画像已重置，下次日报将从零开始学习你的偏好。")
-    except Exception as e:
-        bot.reply_to(msg, f"❌ 操作失败：{e}")
-
-
 # ── 文件 / 图片处理辅助 ───────────────────────────────────────────────────────
 
 # 临时文件目录（每次启动复用，进程退出后由 OS 自动清理）
-_TMP_DIR = Path(tempfile.mkdtemp(prefix="sjtu_tg_"))
+_TMP_DIR = Path(tempfile.mkdtemp(prefix="telecom_tg_"))
 
 
 def _download_tg_file(file_id: str, filename: str) -> Path:
@@ -929,7 +789,7 @@ def _capture_turn_multimodal(sess: dict, content: list) -> str:
     """
     _init_messages(sess)
     if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + _build_date_ctx() + _TG_CTX
+        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context() + _TG_CTX
     sess["messages"].append({"role": "user", "content": content})
 
     buf = io.StringIO()
@@ -1321,7 +1181,7 @@ if __name__ == "__main__":
     if ALLOWED_IDS:
         startup_time = _dt.datetime.now().strftime("%H:%M")
         startup_text = (
-            f"✅ <b>SJTU Agent 已上线</b>  {startup_time}\n"
+            f"✅ <b>Telecom Agent 已上线</b>  {startup_time}\n"
             f"直接发消息开始对话，或输入 /help 查看命令。"
         )
         for _uid in ALLOWED_IDS:
@@ -1333,15 +1193,11 @@ if __name__ == "__main__":
     # 向 Telegram 服务器注册命令列表，用户输入 / 时会弹出自动补全菜单
     from telebot.types import BotCommand
     bot.set_my_commands([
-        BotCommand("report",       "📊 立即生成今日学习日报"),
         BotCommand("reminders",    "📌 查看提醒事项列表"),
-        BotCommand("news",         "📰 立即获取今日新闻日报"),
-        BotCommand("news_block",   "🚫 屏蔽某类新闻（如：/news_block 二手交易）"),
-        BotCommand("news_reset",   "🔄 重置新闻推荐画像"),
         BotCommand("reset",        "🔄 重置对话历史"),
         BotCommand("id",           "🔑 显示我的 chat_id"),
         BotCommand("help",         "❓ 帮助与命令列表"),
     ])
-    print("   已注册 8 条命令")
+    print("   已注册 4 条命令")
     print(f"   等待消息… （Ctrl+C 停止）")
     bot.infinity_polling(timeout=30, long_polling_timeout=30)
