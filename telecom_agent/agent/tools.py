@@ -556,9 +556,9 @@ TOOLS = [
                             "示例：将所有未读邮件设为已读：\n"
                             "  import imaplib, ssl, os\n"
                             "  ctx = ssl.create_default_context()\n"
-                            "  m = imaplib.IMAP4_SSL('mail.sjtu.edu.cn', 993, ctx)\n"
-                            "  user = os.environ['JACCOUNT_USERNAME'] + '@sjtu.edu.cn'\n"
-                            "  m.login(user, os.environ['JACCOUNT_PASSWORD'])\n"
+                            "  m = imaplib.IMAP4_SSL('z.imt.fr', 993, ctx)\n"
+                            "  user = os.environ['SCHOOL_TELECOM_PARIS_USERNAME'] + '@telecom-paris.fr'\n"
+                            "  m.login(user, os.environ['SCHOOL_TELECOM_PARIS_PASSWORD'])\n"
                             "  m.select('INBOX')\n"
                             "  m.uid('STORE', '1:*', '+FLAGS', '\\\\Seen')\n"
                             "  print('OK')\n"
@@ -579,7 +579,7 @@ TOOLS = [
         "function": {
             "name": "read_emails",
             "description": (
-                "通过 IMAP 读取交大邮箱（mail.sjtu.edu.cn）邮件列表。"
+                "通过 IMAP 读取 Télécom Paris 邮箱（z.imt.fr）邮件列表。"
                 "用户说「看看邮件」「有没有新邮件」「读一下邮件」「查收件箱」时调用。"
                 "默认读收件箱最新 10 封；也可以指定 uid 精确读取某一封的正文。"
             ),
@@ -616,7 +616,7 @@ TOOLS = [
         "function": {
             "name": "search_emails",
             "description": (
-                "按关键词搜索交大邮箱中的邮件（标题/发件人/全文）。"
+                "按关键词搜索 Télécom Paris 邮箱中的邮件（标题/发件人/全文）。"
                 "用户说「找一下关于 XXX 的邮件」「搜索来自 XXX 的邮件」时调用。"
             ),
             "parameters": {
@@ -653,7 +653,7 @@ TOOLS = [
         "function": {
             "name": "send_email",
             "description": (
-                "用交大邮箱发送邮件（SMTP SSL）。"
+                "用 Télécom Paris 邮箱发送邮件（SMTP STARTTLS）。"
                 "用户说「发一封邮件给 XXX」「回复这封邮件」「帮我发邮件」时调用。"
                 "发送前先向用户确认收件人、主题和正文内容。"
             ),
@@ -3086,28 +3086,29 @@ def tool_remove_reminder(reminder_id: int) -> dict:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 交大邮箱（IMAP / SMTP）
+# Télécom Paris 邮箱（Zimbra z.imt.fr，IMAP / SMTP）
 # ══════════════════════════════════════════════════════════════════════════════
 
-_SJTU_IMAP_HOST = "mail.sjtu.edu.cn"
-_SJTU_IMAP_PORT = 993
-_SJTU_SMTP_HOST = "mail.sjtu.edu.cn"
-_SJTU_SMTP_PORT = 465
+_IMAP_HOST = "z.imt.fr"
+_IMAP_PORT = 993
+_SMTP_HOST = "z.imt.fr"
+_SMTP_PORT = 587
 
 
 def _get_email_creds() -> tuple[str, str]:
-    """从环境变量读取邮箱账号和密码。
-    账号格式：学号@sjtu.edu.cn，密码同 jAccount 密码（或独立邮箱密码）。
-    优先用 EMAIL_USERNAME / EMAIL_PASSWORD，回退到 JACCOUNT_USERNAME / JACCOUNT_PASSWORD。
+    """从环境变量读取邮箱账号和密码（Télécom Paris Zimbra, z.imt.fr）。
+    账号格式：firstname.lastname@telecom-paris.fr，密码同 telecom 登录密码。
+    优先用 EMAIL_USERNAME / EMAIL_PASSWORD，回退到 telecom 学校凭据
+    （SCHOOL_TELECOM_PARIS_USERNAME 自动补 @telecom-paris.fr / _PASSWORD）。
     """
     username = os.environ.get("EMAIL_USERNAME", "").strip()
     password = os.environ.get("EMAIL_PASSWORD", "").strip()
     if not username:
-        username = os.environ.get("JACCOUNT_USERNAME", "").strip()
+        username = os.environ.get("SCHOOL_TELECOM_PARIS_USERNAME", "").strip()
         if username and "@" not in username:
-            username = username + "@sjtu.edu.cn"
+            username = username + "@telecom-paris.fr"
     if not password:
-        password = os.environ.get("JACCOUNT_PASSWORD", "").strip()
+        password = os.environ.get("SCHOOL_TELECOM_PARIS_PASSWORD", "").strip()
     return username, password
 
 
@@ -3116,9 +3117,9 @@ def _imap_connect():
     import imaplib, ssl
     username, password = _get_email_creds()
     if not username or not password:
-        raise ValueError("未配置邮箱账号或密码（EMAIL_USERNAME / EMAIL_PASSWORD 或 JACCOUNT_USERNAME / JACCOUNT_PASSWORD）")
+        raise ValueError("未配置邮箱账号或密码（EMAIL_USERNAME / EMAIL_PASSWORD 或 SCHOOL_TELECOM_PARIS_USERNAME / SCHOOL_TELECOM_PARIS_PASSWORD）")
     ctx = ssl.create_default_context()
-    m = imaplib.IMAP4_SSL(_SJTU_IMAP_HOST, _SJTU_IMAP_PORT, ssl_context=ctx)
+    m = imaplib.IMAP4_SSL(_IMAP_HOST, _IMAP_PORT, ssl_context=ctx)
     m.login(username, password)
     return m
 
@@ -3215,7 +3216,7 @@ def tool_read_emails(
     uid: str = "",
 ) -> dict:
     """
-    通过 IMAP 读取交大邮箱邮件。
+    通过 IMAP 读取 Télécom Paris 邮箱邮件。
     folder: 文件夹名（INBOX / Sent / Drafts / Trash，中文如 已发送 也可）
     limit: 最多返回几封，默认 10
     unread_only: 只看未读邮件
@@ -3311,7 +3312,7 @@ def tool_search_emails(
     with_body: bool = False,
 ) -> dict:
     """
-    搜索交大邮箱中的邮件。
+    搜索 Télécom Paris 邮箱中的邮件。
     keyword: 搜索关键词
     folder: 文件夹（默认 INBOX）
     search_in: SUBJECT（主题）/ FROM（发件人）/ TEXT（全文）/ TO（收件人）
@@ -3395,7 +3396,7 @@ def tool_send_email(
     folder: str = "INBOX",
 ) -> dict:
     """
-    用交大邮箱发送邮件（SMTP SSL port 465）。
+    用 Télécom Paris 邮箱发送邮件（Zimbra z.imt.fr，SMTP STARTTLS port 587）。
     to: 收件人（单个或逗号分隔多个）
     subject: 邮件主题
     body: 邮件正文（纯文本）
@@ -3410,7 +3411,7 @@ def tool_send_email(
 
     username, password = _get_email_creds()
     if not username or not password:
-        return {"error": "未配置邮箱账号，请设置 EMAIL_USERNAME / EMAIL_PASSWORD 或 JACCOUNT_USERNAME / JACCOUNT_PASSWORD"}
+        return {"error": "未配置邮箱账号，请设置 EMAIL_USERNAME / EMAIL_PASSWORD 或 SCHOOL_TELECOM_PARIS_USERNAME / SCHOOL_TELECOM_PARIS_PASSWORD"}
 
     # 若是回复，先取原邮件的 Message-ID
     in_reply_to = ""
@@ -3450,11 +3451,12 @@ def tool_send_email(
 
     try:
         ctx = ssl.create_default_context()
-        with smtplib.SMTP_SSL(_SJTU_SMTP_HOST, _SJTU_SMTP_PORT, context=ctx, timeout=30) as smtp:
+        with smtplib.SMTP(_SMTP_HOST, _SMTP_PORT, timeout=30) as smtp:
+            smtp.starttls(context=ctx)
             smtp.login(username, password)
             refused = smtp.sendmail(username, recipients, msg.as_bytes())
     except smtplib.SMTPAuthenticationError:
-        return {"error": "SMTP 登录失败：用户名或密码错误。请尝试在网页邮箱开启「客户端授权码」并将授权码设为 EMAIL_PASSWORD。"}
+        return {"error": "SMTP 登录失败：用户名或密码错误。请确认 EMAIL_USERNAME 是完整邮箱地址（firstname.lastname@telecom-paris.fr），密码为 telecom 登录密码。"}
     except Exception as e:
         return {"error": f"发送失败：{e}"}
 
@@ -3483,7 +3485,7 @@ def tool_send_email(
         "refused": refused,
         "appended_to_sent": appended_to_sent,
         "sent_append_error": sent_error,
-        "note": "SMTP queued accepted by mail.sjtu.edu.cn. If 对方没收到，请检查对方垃圾邮件箱。",
+        "note": "SMTP queued accepted by z.imt.fr. If 对方没收到，请检查对方垃圾邮件箱。",
     }
 
 

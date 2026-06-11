@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-email_watcher.py — 交大邮箱新邮件监控，有未读邮件时通过飞书推送通知。
+email_watcher.py — Télécom Paris 邮箱（Zimbra z.imt.fr）新邮件监控，有新邮件时通过 Telegram 推送通知。
 
 纯"传话者"角色：只读取邮件摘要并通知，不发送、不删除、不修改任何邮件。
 
@@ -9,8 +9,8 @@ email_watcher.py — 交大邮箱新邮件监控，有未读邮件时通过飞�
   python3 email_watcher.py --once     # 只检查一次，立即退出
 
 配置（config.json）:
-  feishu_app_id / feishu_app_secret / feishu_open_id — 飞书推送渠道
-  JACCOUNT_USERNAME / JACCOUNT_PASSWORD — 交大邮箱凭据（.env）
+  telegram_token / telegram_allowed_ids — Telegram 推送渠道
+  SCHOOL_TELECOM_PARIS_USERNAME / SCHOOL_TELECOM_PARIS_PASSWORD — 邮箱凭据（.env）
 
 安全约束:
   - 永不发送邮件（不调 SMTP）
@@ -38,7 +38,7 @@ from telecom_agent.paths import CONFIG_PATH, DATA_DIR, ENV_PATH, atomic_write_js
 _STATE_PATH = DATA_DIR / "email_watcher_state.json"
 _CHECK_INTERVAL = 60
 
-_IMAP_HOST = "mail.sjtu.edu.cn"
+_IMAP_HOST = "z.imt.fr"
 _IMAP_PORT = 993
 _BODY_PREVIEW_LEN = 200
 
@@ -49,11 +49,11 @@ def _get_creds() -> tuple[str, str]:
     username = os.environ.get("EMAIL_USERNAME", "").strip()
     password = os.environ.get("EMAIL_PASSWORD", "").strip()
     if not username:
-        username = os.environ.get("JACCOUNT_USERNAME", "").strip()
+        username = os.environ.get("SCHOOL_TELECOM_PARIS_USERNAME", "").strip()
         if username and "@" not in username:
-            username = username + "@sjtu.edu.cn"
+            username = username + "@telecom-paris.fr"
     if not password:
-        password = os.environ.get("JACCOUNT_PASSWORD", "").strip()
+        password = os.environ.get("SCHOOL_TELECOM_PARIS_PASSWORD", "").strip()
     return username, password
 
 
@@ -125,45 +125,29 @@ def _save_state(last_uid: int, sent_uids: set) -> None:
     })
 
 
-def _push_feishu(text: str) -> bool:
-    """通过飞书 API 向用户发送私聊消息。返回是否成功。"""
+def _push_telegram(text: str) -> bool:
+    """通过 Telegram Bot 向白名单用户推送消息。返回是否至少成功一个。"""
     try:
         cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     except Exception:
         return False
-    app_id = cfg.get("feishu_app_id", "")
-    app_secret = cfg.get("feishu_app_secret", "")
-    open_id = cfg.get("feishu_open_id", "")
-    if not app_id or not app_secret or not open_id:
+    token = cfg.get("telegram_token", "")
+    allowed = cfg.get("telegram_allowed_ids", [])
+    if not token or not allowed:
         return False
-
-    import requests
     try:
-        r = requests.post(
-            "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
-            json={"app_id": app_id, "app_secret": app_secret}, timeout=10,
-        )
-        if r.status_code != 200 or r.json().get("code") != 0:
-            return False
-        token = r.json()["tenant_access_token"]
+        import telebot
     except Exception:
         return False
-
-    body = {
-        "receive_id": open_id,
-        "msg_type": "text",
-        "content": json.dumps({"text": text}, ensure_ascii=False),
-    }
-    try:
-        r = requests.post(
-            "https://open.feishu.cn/open-apis/im/v1/messages",
-            params={"receive_id_type": "open_id"},
-            headers={"Authorization": f"Bearer {token}"},
-            json=body, timeout=15,
-        )
-        return r.status_code == 200 and r.json().get("code") == 0
-    except Exception:
-        return False
+    bot = telebot.TeleBot(token)
+    ok = False
+    for uid in allowed:
+        try:
+            bot.send_message(uid, text)
+            ok = True
+        except Exception:
+            pass
+    return ok
 
 
 def _check_new_emails(last_uid: int, sent_uids: set) -> list[dict]:
@@ -254,7 +238,7 @@ def run_once(last_push_time: float = 0.0) -> float:
             f"时间: {em['date']}\n"
             f"正文预览: {em['body_preview']}"
         )
-        ok = _push_feishu(text)
+        ok = _push_telegram(text)
         if ok:
             state["sent_uids"].add(uid)
             now = time.time()
