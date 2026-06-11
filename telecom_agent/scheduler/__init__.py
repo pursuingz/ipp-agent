@@ -27,8 +27,11 @@ def _default_service_names() -> tuple[str, ...]:
     except Exception:
         cfg = {}
     names = list(available_service_names()) + ["web"]
-    if not cfg.get("telegram_enabled", True) and "telegram-bot" in names:
-        names.remove("telegram-bot")
+    # 主动关怀只通过 Telegram 推送 —— Telegram 关闭时一并移除
+    if not cfg.get("telegram_enabled", True):
+        for n in ("telegram-bot", "care-morning", "care-evening"):
+            if n in names:
+                names.remove(n)
     if not cfg.get("wechat_enabled", True) and "wechat-bot" in names:
         names.remove("wechat-bot")
     return tuple(names)
@@ -146,7 +149,7 @@ def daemon_status(
 def available_service_names() -> tuple[str, ...]:
     """返回所有可用的服务名称。"""
     return ("daily-report", "morning-report", "noon-report", "remind-check",
-            "telegram-bot", "wechat-bot")
+            "telegram-bot", "wechat-bot", "care-morning", "care-evening")
 
 
 def current_platform_name() -> str:

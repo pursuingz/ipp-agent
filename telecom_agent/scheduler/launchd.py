@@ -46,6 +46,22 @@ _SERVICE_SPECS = {
         "schedule_type": "interval",
         "keep_alive": False,
     },
+    "care-morning": {
+        "label": "com.telecom.care-morning",
+        "subcommand": "care-check",
+        "log": "care_check.launchd.log",
+        "run_at_load": False,
+        "schedule_type": "calendar",
+        "at": (8, 0),           # 命中脚本内 7:00-9:00 早安关怀窗口
+    },
+    "care-evening": {
+        "label": "com.telecom.care-evening",
+        "subcommand": "care-check",
+        "log": "care_check.launchd.log",
+        "run_at_load": False,
+        "schedule_type": "calendar",
+        "at": (22, 0),          # 命中脚本内 21:00-23:00 晚间关怀窗口
+    },
     "telegram-bot": {
         "label": "com.telecom.telegram-bot",
         "subcommand": "telegram-bot",
@@ -92,7 +108,10 @@ def _build_plist(
         "EnvironmentVariables": {"PYTHONUNBUFFERED": "1"},
     }
     if spec["schedule_type"] == "calendar":
-        if name == "morning-report":
+        at = spec.get("at")
+        if at:
+            hour, minute = at
+        elif name == "morning-report":
             hour, minute = (8, 0)
         elif name == "noon-report":
             hour, minute = (12, 0)

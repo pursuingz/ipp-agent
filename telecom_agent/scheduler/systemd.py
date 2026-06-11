@@ -51,6 +51,24 @@ _SERVICE_SPECS = {
         "has_timer": True,
         "timer_type": "interval",   # OnUnitInactiveSec
     },
+    "care-morning": {
+        "unit_name": "telecom-agent-care-morning",
+        "subcommand": "care-check",
+        "log": "care_check.systemd.log",
+        "restart": "no",
+        "has_timer": True,
+        "timer_type": "calendar",
+        "at": (8, 0),               # 命中脚本内 7:00-9:00 早安关怀窗口
+    },
+    "care-evening": {
+        "unit_name": "telecom-agent-care-evening",
+        "subcommand": "care-check",
+        "log": "care_check.systemd.log",
+        "restart": "no",
+        "has_timer": True,
+        "timer_type": "calendar",
+        "at": (22, 0),              # 命中脚本内 21:00-23:00 晚间关怀窗口
+    },
     "telegram-bot": {
         "unit_name": "telecom-agent-telegram-bot",
         "subcommand": "telegram-bot",
@@ -107,10 +125,11 @@ def _write_timer_unit(
     timer_type: str,
     daily_report_time: tuple[int, int],
     remind_interval: int,
+    at: tuple[int, int] | None = None,
 ) -> Path:
     """生成并写入 .timer 单元文件，返回文件路径。"""
     if timer_type == "calendar":
-        hour, minute = daily_report_time
+        hour, minute = at if at else daily_report_time
         schedule = f"OnCalendar=*-*-* {hour:02d}:{minute:02d}:00"
     else:
         # OnUnitInactiveSec：上次运行结束后等待 N 秒再次触发
@@ -202,6 +221,7 @@ def install(
                 timer_type=spec["timer_type"],
                 daily_report_time=daily_report_time,
                 remind_interval=remind_interval,
+                at=spec.get("at"),
             )
 
         item: dict = {

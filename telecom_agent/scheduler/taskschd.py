@@ -24,7 +24,7 @@ _LEGACY_TASK_NAMES = (
     "SJTUAgent-DailyReport", "SJTUAgent-MorningReport", "SJTUAgent-NoonReport",
     "SJTUAgent-HomeworkCheck", "SJTUAgent-RemindCheck", "SJTUAgent-EmailWatcher",
     "SJTUAgent-TelegramBot", "SJTUAgent-WeChatBot", "SJTUAgent-FeishuBot",
-    "SJTUAgent-QQBot", "SJTUAgent-Web",
+    "SJTUAgent-QQBot", "SJTUAgent-Web", "SJTUAgent-CareCheck",
 )
 
 _SERVICE_SPECS = {
@@ -51,6 +51,20 @@ _SERVICE_SPECS = {
         "subcommand": "remind-check",
         "log": "remind_check.task.log",
         "schedule": "minute",   # 每分钟
+    },
+    "care-morning": {
+        "task_name": f"{_TASK_PREFIX}-CareMorning",
+        "subcommand": "care-check",
+        "log": "care_check.task.log",
+        "schedule": "daily",
+        "at": (8, 0),           # 命中脚本内 7:00-9:00 早安关怀窗口
+    },
+    "care-evening": {
+        "task_name": f"{_TASK_PREFIX}-CareEvening",
+        "subcommand": "care-check",
+        "log": "care_check.task.log",
+        "schedule": "daily",
+        "at": (22, 0),          # 命中脚本内 21:00-23:00 晚间关怀窗口
     },
     "telegram-bot": {
         "task_name": f"{_TASK_PREFIX}-TelegramBot",
@@ -151,8 +165,11 @@ def install(
         # 报告内容里的日期 / 今明天课表另用巴黎时区（见 scripts/daily_report.py
         # 的 PARIS_TZ）——「几点推送」按本机时区，「报告内容」按巴黎时区。
         if spec["schedule"] == "daily":
-            # 不同报告类型使用不同时间
-            if name == "morning-report":
+            # spec 可用 "at" 固定时间；否则按报告类型/默认 evening 时间
+            at = spec.get("at")
+            if at:
+                hh, mm = at
+            elif name == "morning-report":
                 hh, mm = 8, 0
             elif name == "noon-report":
                 hh, mm = 12, 0
