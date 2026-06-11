@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-SJTU DDL Checker MCP Server
+Telecom Agent campus MCP Server
 
-暴露三个工具供 AI Agent 调用：
-  - get_ddls       : 获取所有平台未完成的 DDL 列表
-  - get_next_lab   : 获取下一次物理实验安排
-  - get_all        : 同时获取 DDL 和实验安排（汇总）
+暴露两个只读工具供外部 AI Agent（Claude Desktop / ChatGPT）调用：
+  - get_ddls      : 跨已启用学校聚合 Moodle 作业 DDL
+  - get_schedule  : 跨已启用学校聚合 SynapseS 课表
+
+成绩属敏感数据，刻意不通过 MCP 对外暴露。
 
 启动方式：
   stdio 模式（Claude Desktop）：
@@ -17,9 +18,9 @@ SJTU DDL Checker MCP Server
 Claude Desktop 配置 (~/.claude_desktop_config.json)：
   {
     "mcpServers": {
-      "sjtu-ddl": {
+      "telecom-campus": {
         "command": "python3",
-        "args": ["/path/to/sjtu-agent/mcp_server.py"]
+        "args": ["/path/to/telecom-agent/scripts/mcp_server.py"]
       }
     }
   }
@@ -30,134 +31,100 @@ ChatGPT Desktop：
      http://localhost:8765/sse
 """
 
+import datetime
 import sys
 from pathlib import Path
 
-# 确保能 import 同目录下的 ddl_checker
+# 确保能 import 包内模块
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from mcp.server.fastmcp import FastMCP
-import ddl_checker as dc
 
-mcp = FastMCP("sjtu-ddl")
+from telecom_agent.campus.synapses import PARIS_TZ
+
+mcp = FastMCP("telecom-campus")
+
+
+def _enabled_schools(school: str = ""):
+    """Resolve cfg.enabled_schools(), optionally narrowed to a single school id."""
+    from telecom_agent.config import cfg
+    schools = cfg.enabled_schools()
+    if school:
+        schools = [s for s in schools if s.id == school]
+    return schools
 
 
 def _serialize_ddl(item: dict) -> dict:
-    """将 DDL 条目序列化为 JSON 安全的 dict。"""
+    """将一条 Moodle DDL 序列化为 JSON 安全的 dict。"""
+    now = datetime.datetime.now(PARIS_TZ)
     return {
-        "platform": item["platform"],
-        "course":   item["course"],
-        "name":     item["name"],
-        "due":      item["due"].isoformat(),
-        "days_left": (item["due"] - dc.NOW).days,
+        "school":    item["school"],
+        "course":    item["course"],
+        "name":      item["name"],
+        "due":       item["due"].isoformat(),
+        "days_left": (item["due"] - now).days,
         "submitted": item.get("submitted", False),
+        "url":       item.get("url", ""),
     }
 
 
-def _serialize_lab(lab: dict | None) -> dict | None:
-    if not lab:
-        return None
-    dt = lab["dt"]
+def _serialize_event(ev: dict) -> dict:
+    """将一条 SynapseS 课表事件序列化为 JSON 安全的 dict。"""
     return {
-        "name":     lab["name"],
-        "datetime": dt.isoformat(),
-        "weekday":  dc.WEEKDAY_ZH[dt.weekday()],
-        "time_str": lab["time_str"],
-        "room":     lab["room"],
+        "start":  ev["start"].isoformat(),
+        "end":    ev["end"].isoformat(),
+        "room":   ev.get("room") or "",
+        "school": ev["school"],
+        "course": ev.get("description") or ev.get("title") or "",
+        "type":   ev.get("type") or "",
     }
 
 
 @mcp.tool()
-def get_ddls(
-    skip_canvas:  bool = False,
-    skip_aihaoke: bool = False,
-    skip_icourse: bool = False,
-) -> list[dict]:
+def get_ddls(include_past: bool = False, school: str = "") -> list[dict]:
     """
-    获取所有平台未完成的 DDL 列表，按截止时间升序排列。
+    跨已启用学校聚合 Moodle 作业 DDL，按截止时间升序排列。
 
     参数：
-      skip_canvas   : 跳过 Canvas
-      skip_aihaoke  : 跳过 aihaoke
-      skip_icourse  : 跳过中国大学 MOOC (icourse163)
+      include_past : 是否包含已过期/已截止的作业，默认 False
+      school       : 仅查询该学校 id（留空表示所有已启用学校）
 
     返回每条 DDL 的字段：
-      platform  : 平台名 (canvas / aihaoke / icourse163)
+      school    : 学校 id
       course    : 课程名称
-      name      : 作业/测验名称
-      due       : 截止时间 (ISO 8601)
+      name      : 作业名称
+      due       : 截止时间 (ISO 8601, Europe/Paris)
       days_left : 距截止还有几天（负数表示已过期）
       submitted : 是否已提交
+      url       : Moodle 作业页链接
     """
-    cfg = dc.load_config()
-    all_ddl: list[dict] = []
-
-    if not skip_canvas:
-        all_ddl.extend(dc.fetch_canvas(cfg))
-    if not skip_aihaoke:
-        all_ddl.extend(dc.fetch_aihaoke(cfg))
-    if not skip_icourse:
-        all_ddl.extend(dc.fetch_icourse(cfg))
-
-    all_ddl.sort(key=lambda x: x["due"])
-    pending = [x for x in all_ddl if not x.get("submitted")]
-    return [_serialize_ddl(x) for x in pending]
+    from telecom_agent.campus.ddl import collect_ddls
+    items = collect_ddls(schools=_enabled_schools(school), include_past=include_past)
+    return [_serialize_ddl(x) for x in items]
 
 
 @mcp.tool()
-def get_next_lab() -> dict | None:
+def get_schedule(days: int = 7, school: str = "") -> list[dict]:
     """
-    获取下一次物理实验安排。
+    跨已启用学校聚合 SynapseS 课表，按开始时间升序排列。
 
-    返回字段：
-      name      : 实验项目名称
-      datetime  : 实验时间 (ISO 8601)
-      weekday   : 星期几（中文）
-      time_str  : 时间字符串（如 "星期一18:00"）
-      room      : 实验地点
+    参数：
+      days   : 从今天起向后查询的天数窗口，默认 7
+      school : 仅查询该学校 id（留空表示所有已启用学校）
 
-    若无法获取则返回 null。
+    返回每条课程事件的字段：
+      start  : 开始时间 (ISO 8601, Europe/Paris)
+      end    : 结束时间 (ISO 8601, Europe/Paris)
+      room   : 教室
+      school : 学校 id
+      course : 课程名称
+      type   : 课程类型（如 CM / TD / TP）
     """
-    cfg = dc.load_config()
-    lab = dc.fetch_phycai(cfg)
-    return _serialize_lab(lab)
-
-
-@mcp.tool()
-def get_all(
-    skip_canvas:  bool = False,
-    skip_aihaoke: bool = False,
-    skip_icourse: bool = False,
-    skip_phycai:  bool = False,
-) -> dict:
-    """
-    一次性获取所有 DDL 和物理实验安排。
-
-    返回：
-      ddls : DDL 列表（同 get_ddls 格式）
-      lab  : 下一次物理实验（同 get_next_lab 格式，无则为 null）
-    """
-    cfg = dc.load_config()
-    all_ddl: list[dict] = []
-
-    if not skip_canvas:
-        all_ddl.extend(dc.fetch_canvas(cfg))
-    if not skip_aihaoke:
-        all_ddl.extend(dc.fetch_aihaoke(cfg))
-    if not skip_icourse:
-        all_ddl.extend(dc.fetch_icourse(cfg))
-
-    all_ddl.sort(key=lambda x: x["due"])
-    pending = [x for x in all_ddl if not x.get("submitted")]
-
-    lab = None
-    if not skip_phycai:
-        lab = dc.fetch_phycai(cfg)
-
-    return {
-        "ddls": [_serialize_ddl(x) for x in pending],
-        "lab":  _serialize_lab(lab),
-    }
+    from telecom_agent.campus.schedule import collect_schedule
+    today = datetime.datetime.now(PARIS_TZ).date()
+    end = today + datetime.timedelta(days=max(0, days - 1))
+    events = collect_schedule(schools=_enabled_schools(school), start=today, end=end)
+    return [_serialize_event(e) for e in events]
 
 
 if __name__ == "__main__":
