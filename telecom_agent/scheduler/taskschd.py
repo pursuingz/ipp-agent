@@ -16,7 +16,16 @@ from pathlib import Path
 from telecom_agent.paths import DATA_DIR, LOG_DIR
 
 # Windows 任务计划程序中的任务名前缀
-_TASK_PREFIX = "SJTUAgent"
+_TASK_PREFIX = "TelecomAgent"
+
+# 旧 SJTU 版（以及 telecom fork 已下线的 email/feishu/qq watcher）注册过的任务名。
+# install 时先全部清掉：既避免改前缀后旧任务残留成孤儿，也移除已下线的服务。
+_LEGACY_TASK_NAMES = (
+    "SJTUAgent-DailyReport", "SJTUAgent-MorningReport", "SJTUAgent-NoonReport",
+    "SJTUAgent-HomeworkCheck", "SJTUAgent-RemindCheck", "SJTUAgent-EmailWatcher",
+    "SJTUAgent-TelegramBot", "SJTUAgent-WeChatBot", "SJTUAgent-FeishuBot",
+    "SJTUAgent-QQBot", "SJTUAgent-Web",
+)
 
 _SERVICE_SPECS = {
     "daily-report": {
@@ -37,23 +46,11 @@ _SERVICE_SPECS = {
         "log": "noon_report.task.log",
         "schedule": "daily",
     },
-    "homework-check": {
-        "task_name": f"{_TASK_PREFIX}-HomeworkCheck",
-        "subcommand": "daily-report --type evening",  # placeholder, runs homework_agent
-        "log": "homework_check.task.log",
-        "schedule": "daily",
-    },
     "remind-check": {
         "task_name": f"{_TASK_PREFIX}-RemindCheck",
         "subcommand": "remind-check",
         "log": "remind_check.task.log",
         "schedule": "minute",   # 每分钟
-    },
-    "email-watcher": {
-        "task_name": f"{_TASK_PREFIX}-EmailWatcher",
-        "subcommand": "email-watcher --once",
-        "log": "email_watcher.task.log",
-        "schedule": "minute",
     },
     "telegram-bot": {
         "task_name": f"{_TASK_PREFIX}-TelegramBot",
@@ -65,18 +62,6 @@ _SERVICE_SPECS = {
         "task_name": f"{_TASK_PREFIX}-WeChatBot",
         "subcommand": "wechat-bot",
         "log": "wechat_bot.task.log",
-        "schedule": "onlogon",  # 登录时启动
-    },
-    "feishu-bot": {
-        "task_name": f"{_TASK_PREFIX}-FeishuBot",
-        "subcommand": "feishu-bot",
-        "log": "feishu_bot.task.log",
-        "schedule": "onlogon",  # 登录时启动
-    },
-    "qq-bot": {
-        "task_name": f"{_TASK_PREFIX}-QQBot",
-        "subcommand": "qq-bot",
-        "log": "qq_bot.task.log",
         "schedule": "onlogon",  # 登录时启动
     },
     "web": {
@@ -130,6 +115,11 @@ def install(
     hour, minute = daily_report_time
     # remind_interval 转换为分钟，向上取整，最小 1 分钟
     remind_minutes = max(1, (remind_interval + 59) // 60)
+
+    # ── 先清掉旧 SJTU 版（含已下线服务）注册的任务 ───────────────────────
+    for legacy_name in _LEGACY_TASK_NAMES:
+        if _task_exists(legacy_name):
+            _delete_task(legacy_name)
 
     # ── 卸载不再需要的已知服务 ────────────────────────────────────────────
     for name, spec in _SERVICE_SPECS.items():
