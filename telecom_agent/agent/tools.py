@@ -3037,9 +3037,10 @@ def tool_add_reminder(
 ) -> dict:
     """
     添加一条提醒事项。
-    start/end: ISO 8601 或 'YYYY-MM-DD HH:MM'（默认上海时区）。
+    start/end: ISO 8601 或 'YYYY-MM-DD HH:MM'（默认 Europe/Paris 时区）。
     """
     import datetime as _dt
+    from telecom_agent.campus.synapses import PARIS_TZ
     def _parse(s: str) -> _dt.datetime | None:
         if not s:
             return None
@@ -3049,7 +3050,7 @@ def tool_add_reminder(
             try:
                 dt = _dt.datetime.strptime(s, fmt)
                 if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=dc.CST)
+                    dt = dt.replace(tzinfo=PARIS_TZ)
                 return dt
             except ValueError:
                 continue
@@ -3076,7 +3077,8 @@ def tool_add_reminder(
 def tool_list_reminders() -> dict:
     """列出所有提醒事项，标注是否已过期。"""
     import datetime as _dt
-    now = _dt.datetime.now(dc.CST)
+    from telecom_agent.campus.synapses import PARIS_TZ
+    now = _dt.datetime.now(PARIS_TZ)
     reminders = _load_reminders()
     items = []
     for r in reminders:
@@ -3086,7 +3088,7 @@ def tool_list_reminders() -> dict:
             try:
                 end_dt = _dt.datetime.fromisoformat(end_str)
                 if end_dt.tzinfo is None:
-                    end_dt = end_dt.replace(tzinfo=dc.CST)
+                    end_dt = end_dt.replace(tzinfo=PARIS_TZ)
                 expired = end_dt < now
             except Exception:
                 pass

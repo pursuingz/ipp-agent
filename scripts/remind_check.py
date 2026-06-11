@@ -1,36 +1,35 @@
 #!/usr/bin/env python3
 """
-remind_check.py — 后台提醒检查脚本，由 launchd 每分钟调用。
+remind_check.py — 后台提醒检查脚本，由后台计划任务每分钟调用。
 
 逻辑：
   - 读取 reminders.json
-  - 若某条提醒的 start 或 end 距现在不超过 NOTIFY_WINDOW 分钟，发送 macOS 通知
+  - 若某条提醒的 start 或 end 距现在不超过 NOTIFY_WINDOW 分钟，发送系统通知
     - 若发现未提交作业已进入最后 DDL_GUARD_WINDOW_MINUTES 分钟，触发紧急保底提醒
   - 用 remind_state.json 记录已发送的通知，避免重复弹出
   - 若提醒已过期超过 EXPIRE_CLEANUP_HOURS 小时，自动从列表移除
 
 用法：
-  python3 remind_check.py            # 正常后台运行（launchd 调用）
+  python3 remind_check.py            # 正常后台运行（计划任务调用）
   python3 remind_check.py --test     # 打印将要触发的通知，不实际弹出
   python3 remind_check.py --list     # 打印当前所有提醒状态
 
 可选配置（config.json）：
-    ddl_deadline_guard_enabled     : 是否启用 DDL 紧急保底提醒，默认 true
-    ddl_deadline_guard_minutes     : 距截止多少分钟内触发，默认 5
-    ddl_deadline_guard_open_canvas : 触发时是否自动打开 Canvas 提交页，默认 true
+    ddl_deadline_guard_enabled   : 是否启用 DDL 紧急保底提醒，默认 true
+    ddl_deadline_guard_minutes   : 距截止多少分钟内触发，默认 5
+    ddl_deadline_guard_open_url  : 触发时是否自动打开作业提交页，默认 true
 """
 
 import json
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from telecom_agent.paths import CONFIG_PATH, REMINDERS_PATH, REMIND_CHECK_LOG_PATH, REMIND_STATE_PATH
+from telecom_agent.campus.synapses import PARIS_TZ
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-
-import ddl_checker as dc
 
 # ── 配置 ────────────────────────────────────────────────────────────────────
 STATE_PATH         = REMIND_STATE_PATH   # 记录已发送通知
@@ -40,12 +39,10 @@ NOTIFY_WINDOW      = 30    # 提前多少分钟发通知
 EXPIRE_CLEANUP_HOURS = 24  # 过期超过多少小时后自动清理
 DDL_GUARD_WINDOW_MINUTES = 5
 
-CST = timezone(timedelta(hours=8))
-
 # ── 工具函数 ─────────────────────────────────────────────────────────────────
 
 def _log(msg: str) -> None:
-    ts = datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
+    ts = datetime.now(PARIS_TZ).strftime("%Y-%m-%d %H:%M:%S")
     line = f"[{ts}] {msg}"
     print(line)
     try:
@@ -93,7 +90,7 @@ def _parse_dt(s: str) -> datetime | None:
     try:
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=CST)
+            dt = dt.replace(tzinfo=PARIS_TZ)
         return dt
     except Exception:
         return None
@@ -129,23 +126,17 @@ def _ddl_guard_key(item: dict) -> str:
         due_text = due.isoformat()
     else:
         due_text = str(due)
-    return f"ddl-guard:{item.get('platform','')}:{item.get('course','')}:{item.get('name','')}:{due_text}"
+    return f"ddl-guard:{item.get('school','')}:{item.get('course','')}:{item.get('name','')}:{due_text}"
 
 
-def _load_pending_ddls(cfg: dict) -> list[dict]:
-    items: list[dict] = []
+def _load_pending_ddls() -> list[dict]:
+    """拉取所有启用学校的 Moodle 未来 DDL，仅保留未提交项。"""
     try:
-        items.extend(dc.fetch_canvas(cfg))
+        from telecom_agent.campus.ddl import collect_ddls
+        items = collect_ddls(include_past=False)
     except Exception as e:
-        _log(f"Canvas DDL 检查失败: {e}")
-    try:
-        items.extend(dc.fetch_aihaoke(cfg))
-    except Exception as e:
-        _log(f"aihaoke DDL 检查失败: {e}")
-    try:
-        items.extend(dc.fetch_icourse(cfg))
-    except Exception as e:
-        _log(f"icourse DDL 检查失败: {e}")
+        _log(f"DDL 检查失败: {e}")
+        return []
     return [item for item in items if not item.get("submitted")]
 
 
@@ -155,13 +146,13 @@ def _check_deadline_guard(state: dict, test_mode: bool = False) -> bool:
         return False
 
     window_minutes = int(cfg.get("ddl_deadline_guard_minutes", DDL_GUARD_WINDOW_MINUTES))
-    auto_open_canvas = bool(cfg.get("ddl_deadline_guard_open_canvas", True))
+    auto_open_url = bool(cfg.get("ddl_deadline_guard_open_url", True))
 
-    now = datetime.now(CST)
+    now = datetime.now(PARIS_TZ)
     window = timedelta(minutes=window_minutes)
     changed_state = False
 
-    for item in _load_pending_ddls(cfg):
+    for item in _load_pending_ddls():
         due = item.get("due")
         if not isinstance(due, datetime):
             continue
@@ -175,9 +166,9 @@ def _check_deadline_guard(state: dict, test_mode: bool = False) -> bool:
         minutes_left = max(0, int((due - now).total_seconds() // 60))
         title = f"{item.get('course', '未知课程')} · {item.get('name', '未知作业')}"
         subtitle = f"还有 {minutes_left} 分钟截止，当前仍未提交"
-        lines = [f"平台：{item.get('platform', '未知平台')}"]
+        lines = [f"学校：{item.get('school', '')}"]
 
-        assignment_url = item.get("url", "") if item.get("platform") == "Canvas" else ""
+        assignment_url = item.get("url", "")
         if assignment_url:
             lines.append(f"提交页：{assignment_url}")
 
@@ -187,7 +178,7 @@ def _check_deadline_guard(state: dict, test_mode: bool = False) -> bool:
         _log(f"{'[TEST] ' if test_mode else ''}触发 DDL 紧急保底提醒: {title} — {subtitle}")
         if not test_mode:
             _send_notification("⚠️ DDL 紧急保底提醒", subtitle, f"{title}\n{body}")
-            if assignment_url and auto_open_canvas:
+            if assignment_url and auto_open_url:
                 _open_url(assignment_url)
 
         state[key] = now.isoformat()
@@ -205,7 +196,7 @@ def _send_notification(title: str, subtitle: str, body: str) -> None:
         _plyer_notif.notify(
             title=title,
             message=message,
-            app_name="SJTU Agent",
+            app_name="Telecom Agent",
             timeout=10,
         )
     except Exception:
@@ -231,7 +222,7 @@ def _send_notification(title: str, subtitle: str, body: str) -> None:
                     f'$template.GetElementsByTagName("text")[0].AppendChild($template.CreateTextNode("{title}")) | Out-Null; '
                     f'$template.GetElementsByTagName("text")[1].AppendChild($template.CreateTextNode("{message}")) | Out-Null; '
                     "$toast = [Windows.UI.Notifications.ToastNotification]::new($template); "
-                    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('SJTU Agent').Show($toast)"
+                    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Telecom Agent').Show($toast)"
                 )
                 subprocess.run(["powershell", "-Command", ps_script],
                                capture_output=True, timeout=10)
@@ -264,48 +255,11 @@ def _send_notification(title: str, subtitle: str, body: str) -> None:
     except Exception as e:
         _log(f"Telegram 推送失败: {e}")
 
-    # ── 飞书推送 ──────────────────────────────────────────────────────────
-    try:
-        cfg = _load_cfg()
-        if not cfg.get("feishu_enabled", True):
-            return
-        app_id = cfg.get("feishu_app_id", "")
-        app_secret = cfg.get("feishu_app_secret", "")
-        open_id = cfg.get("feishu_open_id", "")
-        if not app_id or not app_secret or not open_id:
-            return
-        import requests
-        r = requests.post(
-            "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
-            json={"app_id": app_id, "app_secret": app_secret}, timeout=10,
-        )
-        if r.status_code != 200 or r.json().get("code") != 0:
-            _log(f"飞书推送 token 获取失败")
-            return
-        token = r.json()["tenant_access_token"]
-        text = f"🔔 {title}\n{subtitle}"
-        if body:
-            text += f"\n{body}"
-        resp = requests.post(
-            "https://open.feishu.cn/open-apis/im/v1/messages",
-            params={"receive_id_type": "open_id"},
-            headers={"Authorization": f"Bearer {token}"},
-            json={"receive_id": open_id, "msg_type": "text",
-                  "content": json.dumps({"text": text}, ensure_ascii=False)},
-            timeout=15,
-        )
-        if resp.status_code == 200 and resp.json().get("code") == 0:
-            _log("飞书推送完成")
-        else:
-            _log(f"飞书推送失败: {resp.text[:100]}")
-    except Exception as e:
-        _log(f"飞书推送异常: {e}")
-
 
 # ── 核心逻辑 ─────────────────────────────────────────────────────────────────
 
 def check_and_notify(test_mode: bool = False) -> None:
-    now      = datetime.now(CST)
+    now      = datetime.now(PARIS_TZ)
     window   = timedelta(minutes=NOTIFY_WINDOW)
     reminders = _load_reminders()
     state     = _load_state()
@@ -345,7 +299,7 @@ def check_and_notify(test_mode: bool = False) -> None:
                 body = note if note else start_dt.strftime("%Y-%m-%d %H:%M")
                 _log(f"{'[TEST] ' if test_mode else ''}触发开始通知: [{rid}] {title} — {subtitle}")
                 if not test_mode:
-                    _send_notification("📅 SJTU 提醒", subtitle, f"{title}\n{body}" if body else title)
+                    _send_notification("📅 提醒", subtitle, f"{title}\n{body}" if body else title)
                 state[key] = now.isoformat()
                 changed_state = True
 
@@ -363,7 +317,7 @@ def check_and_notify(test_mode: bool = False) -> None:
                 body = note if note else end_dt.strftime("%Y-%m-%d %H:%M")
                 _log(f"{'[TEST] ' if test_mode else ''}触发截止通知: [{rid}] {title} — {subtitle}")
                 if not test_mode:
-                    _send_notification("⏰ SJTU 截止提醒", subtitle, f"{title}\n{body}" if body else title)
+                    _send_notification("⏰ 截止提醒", subtitle, f"{title}\n{body}" if body else title)
                 state[key] = now.isoformat()
                 changed_state = True
 
@@ -376,7 +330,7 @@ def check_and_notify(test_mode: bool = False) -> None:
 
 def print_list() -> None:
     """打印当前所有提醒状态（--list 模式）。"""
-    now       = datetime.now(CST)
+    now       = datetime.now(PARIS_TZ)
     reminders = _load_reminders()
     state     = _load_state()
     if not reminders:
@@ -414,7 +368,7 @@ if __name__ == "__main__":
     if "--list" in args:
         print_list()
     elif "--test" in args:
-        print(f"[TEST 模式] 当前时间: {datetime.now(CST).strftime('%Y-%m-%d %H:%M')}")
+        print(f"[TEST 模式] 当前时间: {datetime.now(PARIS_TZ).strftime('%Y-%m-%d %H:%M')}")
         check_and_notify(test_mode=True)
         print("[TEST 模式] 检查完毕，以上为将要触发的通知（未实际弹出）")
     else:
