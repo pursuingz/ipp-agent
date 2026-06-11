@@ -661,13 +661,14 @@ class SetupConversation:
         return intent
 
     def next_step(self, status: dict, chromium_status: dict[str, object]) -> str | None:
-        # Télécom fork: setup only configures the LLM and installs Playwright
-        # (needed by `telecom-agent login`). Campus login / DDL / schedule /
-        # grades are handled by the separate `telecom-agent login` + campus
-        # commands, so the old SJTU steps (jAccount / MOOC / Canvas / cookies /
-        # launchd) are no longer routed here. Their handlers remain on disk.
+        # Télécom fork: setup configures the LLM, the Télécom account + mailbox
+        # credentials (telecom_account), and installs Playwright (needed by
+        # `telecom-agent login`). The old SJTU steps (MOOC / Canvas / cookies /
+        # launchd) are no longer routed here; their handlers remain on disk.
         if not status["agent"]["configured"] and "agent" not in self.skipped_steps:
             return "agent"
+        if not self._telecom_creds_complete() and "telecom_account" not in self.skipped_steps:
+            return "telecom_account"
         if not chromium_status["ok"] and not self.args.skip_playwright_install and "playwright" not in self.skipped_steps:
             return "playwright"
         return None
@@ -757,6 +758,80 @@ class SetupConversation:
             self.skipped_steps.add("playwright")
             return True
         self.say(f"Chromium 已就绪：{chromium_status['detail']}")
+        return True
+
+    def _telecom_creds_complete(self) -> bool:
+        import os
+        return bool(
+            os.environ.get("SCHOOL_TELECOM_PARIS_USERNAME", "").strip()
+            and os.environ.get("SCHOOL_TELECOM_PARIS_PASSWORD", "").strip()
+            and os.environ.get("EMAIL_USERNAME", "").strip()
+        )
+
+    def _test_email_login(self) -> tuple[bool, str]:
+        try:
+            from telecom_agent.agent.tools import tool_read_emails
+            r = tool_read_emails(limit=1)
+            if isinstance(r, dict) and r.get("error"):
+                return False, str(r["error"])
+            return True, ""
+        except Exception as e:
+            return False, str(e)
+
+    def handle_telecom_account(self, status: dict) -> bool:
+        import agent
+        self.say("现在配置 Télécom Paris 校园账号 —— 用于登录、查成绩 / 课表 / 作业，以及收发邮件。")
+        self.say("先输入学校登录账号（cerbère 登录名，通常形如 abc-25），或回复 skip 跳过。")
+        while True:
+            raw = self.prompt()
+            intent = self.handle_common(raw, "telecom_account", status)
+            if intent == "handled":
+                continue
+            if intent == "quit":
+                return self.quit_setup()
+            if intent == "skip":
+                self.skipped_steps.add("telecom_account")
+                self.say("好的，校园账号先跳过。之后可重跑 setup，或手动写 .env。")
+                return True
+            if intent == "empty":
+                self.say("我还没拿到账号。请输入 cerbère 登录名，或回复 skip。")
+                continue
+            school_username = raw.strip()
+            break
+
+        self.say("接下来输入学校登录密码（cerbère 密码，输入会隐藏）。直接回车则取消这一步。")
+        school_password = _read_secret("学校密码: ").strip()
+        if not school_password:
+            self.skipped_steps.add("telecom_account")
+            self.say("没有收到密码，校园账号先不保存。")
+            return True
+
+        self.say("现在配置邮箱。注意：邮箱地址通常和登录账号不同（形如 firstname.lastname@telecom-paris.fr）。")
+        self.say("请输入完整邮箱地址；直接回车则只保存学校账号、跳过邮箱。")
+        email_username = self.prompt().strip()
+        email_password = ""
+        if email_username:
+            self.say("邮箱密码（输入会隐藏）。直接回车则跳过邮箱密码（之后可手动补 EMAIL_PASSWORD）。")
+            email_password = _read_secret("邮箱密码: ").strip()
+
+        result = agent.tool_save_credentials(
+            school_id="telecom-paris",
+            school_username=school_username,
+            school_password=school_password,
+            email_username=email_username,
+            email_password=email_password,
+        )
+        saved = "、".join(result.get("saved", [])) if result else ""
+        self.say(f"✅ 已保存：{saved or '校园账号'}。")
+
+        if email_username and email_password:
+            self.say("正在测试邮箱 IMAP 连接（z.imt.fr）…")
+            ok, err = self._test_email_login()
+            if ok:
+                self.say("✅ 邮箱连接成功，收发邮件已就绪。")
+            else:
+                self.say(f"⚠️ 邮箱连接失败：{err}")
+                self.say("多半是邮箱地址或密码不对（地址要用完整邮箱，不是登录账号）。可重跑 setup 或手动改 .env 的 EMAIL_USERNAME / EMAIL_PASSWORD。")
         return True
 
     def handle_jaccount(self, status: dict) -> bool:

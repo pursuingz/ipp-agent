@@ -2168,6 +2168,11 @@ def tool_save_credentials(
     canvas_token: str = "",
     mooc_username: str = "",
     mooc_password: str = "",
+    school_id: str = "",
+    school_username: str = "",
+    school_password: str = "",
+    email_username: str = "",
+    email_password: str = "",
 ) -> dict:
     updated = []
 
@@ -2201,7 +2206,28 @@ def tool_save_credentials(
         os.environ["MOOC_PASSWORD"] = mooc_password
         updated.append("MOOC 密码")
 
-    if any([jaccount_username, jaccount_password, mooc_username, mooc_password]):
+    # Télécom fork: per-school SSO credentials (SCHOOL_<ID>_USERNAME/PASSWORD)
+    # + mailbox (EMAIL_USERNAME/PASSWORD). school_id e.g. "telecom-paris".
+    _school_prefix = "SCHOOL_" + school_id.upper().replace("-", "_") if school_id else ""
+    if _school_prefix and school_username:
+        set_env(f"{_school_prefix}_USERNAME", school_username)
+        os.environ[f"{_school_prefix}_USERNAME"] = school_username
+        updated.append("学校账号")
+    if _school_prefix and school_password:
+        set_env(f"{_school_prefix}_PASSWORD", school_password)
+        os.environ[f"{_school_prefix}_PASSWORD"] = school_password
+        updated.append("学校密码")
+    if email_username:
+        set_env("EMAIL_USERNAME", email_username)
+        os.environ["EMAIL_USERNAME"] = email_username
+        updated.append("邮箱地址")
+    if email_password:
+        set_env("EMAIL_PASSWORD", email_password)
+        os.environ["EMAIL_PASSWORD"] = email_password
+        updated.append("邮箱密码")
+
+    if any([jaccount_username, jaccount_password, mooc_username, mooc_password,
+            school_username, school_password, email_username, email_password]):
         ENV_PATH.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
 
     cfg = {}
@@ -3228,7 +3254,7 @@ def tool_read_emails(
     try:
         m = _imap_connect()
     except ValueError as e:
-        return {"error": str(e), "hint": "请先配置 EMAIL_USERNAME / EMAIL_PASSWORD 或 JACCOUNT_USERNAME / JACCOUNT_PASSWORD"}
+        return {"error": str(e), "hint": "请先配置 EMAIL_USERNAME / EMAIL_PASSWORD 或 SCHOOL_TELECOM_PARIS_USERNAME / SCHOOL_TELECOM_PARIS_PASSWORD"}
     except Exception as e:
         return {"error": f"IMAP 登录失败：{e}"}
 
