@@ -4,6 +4,10 @@
 Content: Moodle assignment DDLs + SynapseS schedule + an LLM action tip.
 Usage: python daily_report.py [--test] [--type morning|noon|evening]
        --test  print only, do not push
+
+Timezone: report *content* (the date, today/tomorrow's classes) uses
+Europe/Paris. *When* it gets pushed is decided by the OS scheduler in the
+host's local timezone (see telecom_agent/scheduler) — by design.
 """
 import argparse
 import datetime as dt

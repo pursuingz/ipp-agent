@@ -156,7 +156,10 @@ def install(
         # 先删除已存在的同名任务
         _delete_task(task_name)
 
-        # 根据调度类型构建 schtasks 参数
+        # 根据调度类型构建 schtasks 参数。
+        # 注意：schtasks 只能按运行机器的本地时区触发（不支持指定时区）。
+        # 报告内容里的日期 / 今明天课表另用巴黎时区（见 scripts/daily_report.py
+        # 的 PARIS_TZ）——「几点推送」按本机时区，「报告内容」按巴黎时区。
         if spec["schedule"] == "daily":
             # 不同报告类型使用不同时间
             if name == "morning-report":
@@ -210,9 +213,11 @@ def install(
         "python_executable": py,
         "services": written,
         "note": (
-            f"日报时间: {hour:02d}:{minute:02d}，"
+            f"日报时间（本机本地时区）: morning 08:00 / noon 12:00 / "
+            f"evening {hour:02d}:{minute:02d}；"
             f"提醒检查间隔: {remind_minutes} 分钟。"
-            "任务已注册到当前用户的任务计划中，重启后自动生效。"
+            "任务按运行机器的本地时区触发，已注册到当前用户的任务计划中，"
+            "重启后自动生效。"
         ),
     }
 

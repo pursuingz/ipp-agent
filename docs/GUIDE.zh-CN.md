@@ -4,7 +4,7 @@
 **作业截止（Moodle）**、**课表与成绩（SynapseS）**，并提供一个会调用这些能力的
 **LLM 对话助手**，以及 Telegram / 微信机器人。
 
-> 适用版本：`fork/telecom-agent` 分支，Phase 5。命令前缀统一为 `telecom-agent`。
+> 适用版本：`fork/telecom-agent` 分支，Phase 6。命令前缀统一为 `telecom-agent`。
 
 ---
 
@@ -56,8 +56,11 @@ pip install playwright && python -m playwright install chromium
 ## 3. 配置（三件事：LLM、学校、凭据）
 
 配置文件 `config.json` 与 `.env` 都放在**运行时数据目录**（`telecom-agent doctor`
-会打印具体路径；首次运行也会自动从项目根目录迁移）。可手动复制模板，或跑
-`telecom-agent setup` 向导。
+会打印具体路径；首次运行也会自动从项目根目录迁移）。
+
+> **注意**：`telecom-agent setup` 向导目前**只配置 LLM**（并可选安装 Playwright
+> 浏览器）——它**不再**配置学校或凭据。学校注册表（§3.2）与每校凭据（§3.3）
+> 需手动编辑 `config.json` / `.env`。
 
 ### 3.1 LLM 后端（对话助手必需）
 本工具**不自带** LLM，需你自己的 key。最简单的方式是跑 `telecom-agent setup`，
@@ -197,6 +200,10 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 配置方式：在对话里说"接入 Telegram / 接入微信"，助手会引导你拿 token / 扫码。
 需要后台常驻可用 `telecom-agent install-daemons` 安装守护进程。
 
+> **依赖**：机器人是可选功能，精简安装不含其库。Telegram 需 `pytelegrambotapi`，
+> 微信需 `qrcode[pil]`。若启动报缺模块、或消息发不出去，手动补：
+> `pip install pytelegrambotapi qrcode[pil]`。日报推送（§9）同样依赖 `pytelegrambotapi`。
+
 ---
 
 ## 9. 其他命令
@@ -204,11 +211,20 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 | 命令 | 作用 |
 |---|---|
 | `telecom-agent doctor` | 打印运行时路径与配置状态（排查首选） |
-| `telecom-agent setup` | 交互式配置向导 |
+| `telecom-agent setup` | 交互式配置向导（仅 LLM + 可选 Playwright） |
+| `telecom-agent daily-report` | 生成并推送每日学习日报到 Telegram（`--test` 只打印；`--type morning\|noon\|evening`） |
+| `telecom-agent install-daemons` | 安装后台定时任务（日报 / 提醒 / 机器人常驻） |
 | `telecom-agent web` | 本地 web 配置界面（localhost:7860） |
 | `telecom-agent update` | git pull + 重新安装 |
 | `telecom-agent mcp` | 启动 MCP server（供其他 AI agent 调用） |
 | `telecom-agent add-mcp-server` / `add-skill` / `list-skills` / `manage-skill` | 扩展工具与技能 |
+
+> **定时日报**：跑一次 `telecom-agent install-daemons` 后会注册三个每日任务——
+> morning **08:00** / noon **12:00** / evening **22:00**（evening 时间可用
+> `--daily-report-time HH:MM` 改）。这些钟点按**运行机器的本地时区**触发；而日报
+> **内容**里的日期、今/明天课表按**巴黎时区**计算。日报只走 Telegram，未配置
+> Telegram 或未装 `pytelegrambotapi` 时自动跳过。装守护进程之前，日报只能手动
+> `telecom-agent daily-report` 触发。
 
 ---
 
