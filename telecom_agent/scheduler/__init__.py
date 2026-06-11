@@ -26,15 +26,11 @@ def _default_service_names() -> tuple[str, ...]:
         cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8")) if CONFIG_PATH.exists() else {}
     except Exception:
         cfg = {}
-    names = list(available_service_names()) + ["web", "news-digest"]
+    names = list(available_service_names()) + ["web"]
     if not cfg.get("telegram_enabled", True) and "telegram-bot" in names:
         names.remove("telegram-bot")
     if not cfg.get("wechat_enabled", True) and "wechat-bot" in names:
         names.remove("wechat-bot")
-    if not cfg.get("feishu_enabled", True) and "feishu-bot" in names:
-        names.remove("feishu-bot")
-    if not cfg.get("qq_enabled", True) and "qq-bot" in names:
-        names.remove("qq-bot")
     return tuple(names)
 
 

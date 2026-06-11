@@ -3,7 +3,7 @@ telecom_agent/scheduler/psmuxd.py — Windows psmux 后端实现
 
 使用 psmux (tmux on Windows) 的分离会话管理后台服务。
 psmux 会话在 psmux 服务端进程存活期间保持运行，适合常驻进程管理。
-命名空间统一为 sjtu-agent（-L sjtu-agent），避免与用户的日常 psmux 会话混淆。
+命名空间统一为 telecom-agent（-L telecom-agent），避免与用户的日常 psmux 会话混淆。
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from telecom_agent.paths import DATA_DIR, LOG_DIR
 
-_NAMESPACE = "sjtu-agent"
+_NAMESPACE = "telecom-agent"
 
 _SERVICE_SPECS = {
     "daily-report": {
@@ -41,18 +41,6 @@ _SERVICE_SPECS = {
     "wechat-bot": {
         "session_name": "wechat-bot",
         "subcommand": "wechat-bot",
-    },
-    "feishu-bot": {
-        "session_name": "feishu-bot",
-        "subcommand": "feishu-bot",
-    },
-    "email-watcher": {
-        "session_name": "email-watcher",
-        "subcommand": "email-watcher",
-    },
-    "qq-bot": {
-        "session_name": "qq-bot",
-        "subcommand": "qq-bot",
     },
     "web": {
         "session_name": "web",
@@ -107,7 +95,7 @@ def install(
             capture_output=True, timeout=5,
         )
 
-        # 启动新会话：psmux -L sjtu-agent new -s <name> -d -- python -m telecom_agent <sub>
+        # 启动新会话：psmux -L telecom-agent new -s <name> -d -- python -m telecom_agent <sub>
         result = subprocess.run(
             [
                 _find_psmux(), "-L", _NAMESPACE,

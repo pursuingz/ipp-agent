@@ -195,7 +195,7 @@ def install(
         })
 
         # 立即触发一次（telegram-bot / wechat-bot / web，类似 run_at_load）
-        if load and success and name in ("telegram-bot", "wechat-bot", "feishu-bot", "qq-bot", "web"):
+        if load and success and name in ("telegram-bot", "wechat-bot", "web"):
             subprocess.run(["schtasks", "/Run", "/TN", task_name], capture_output=True)
 
     return {

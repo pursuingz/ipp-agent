@@ -20,7 +20,7 @@ _SYSTEMD_USER_DIR = Path.home() / ".config" / "systemd" / "user"
 
 _SERVICE_SPECS = {
     "daily-report": {
-        "unit_name": "sjtu-agent-daily-report",
+        "unit_name": "telecom-agent-daily-report",
         "subcommand": "daily-report",
         "log": "daily_report.systemd.log",
         "restart": "no",
@@ -28,7 +28,7 @@ _SERVICE_SPECS = {
         "timer_type": "calendar",
     },
     "morning-report": {
-        "unit_name": "sjtu-agent-morning-report",
+        "unit_name": "telecom-agent-morning-report",
         "subcommand": "daily-report --type morning",
         "log": "morning_report.systemd.log",
         "restart": "no",
@@ -36,7 +36,7 @@ _SERVICE_SPECS = {
         "timer_type": "calendar",
     },
     "noon-report": {
-        "unit_name": "sjtu-agent-noon-report",
+        "unit_name": "telecom-agent-noon-report",
         "subcommand": "daily-report --type noon",
         "log": "noon_report.systemd.log",
         "restart": "no",
@@ -44,7 +44,7 @@ _SERVICE_SPECS = {
         "timer_type": "calendar",
     },
     "remind-check": {
-        "unit_name": "sjtu-agent-remind-check",
+        "unit_name": "telecom-agent-remind-check",
         "subcommand": "remind-check",
         "log": "remind_check.systemd.log",
         "restart": "no",
@@ -52,7 +52,7 @@ _SERVICE_SPECS = {
         "timer_type": "interval",   # OnUnitInactiveSec
     },
     "telegram-bot": {
-        "unit_name": "sjtu-agent-telegram-bot",
+        "unit_name": "telecom-agent-telegram-bot",
         "subcommand": "telegram-bot",
         "log": "telegram_bot.systemd.log",
         "restart": "always",
@@ -60,33 +60,9 @@ _SERVICE_SPECS = {
         "wants_after": "network-online.target",
     },
     "wechat-bot": {
-        "unit_name": "sjtu-agent-wechat-bot",
+        "unit_name": "telecom-agent-wechat-bot",
         "subcommand": "wechat-bot",
         "log": "wechat_bot.systemd.log",
-        "restart": "always",
-        "has_timer": False,
-        "wants_after": "network-online.target",
-    },
-    "feishu-bot": {
-        "unit_name": "sjtu-agent-feishu-bot",
-        "subcommand": "feishu-bot",
-        "log": "feishu_bot.systemd.log",
-        "restart": "always",
-        "has_timer": False,
-        "wants_after": "network-online.target",
-    },
-    "email-watcher": {
-        "unit_name": "sjtu-agent-email-watcher",
-        "subcommand": "email-watcher",
-        "log": "email_watcher.systemd.log",
-        "restart": "always",
-        "has_timer": False,
-        "wants_after": "network-online.target",
-    },
-    "qq-bot": {
-        "unit_name": "sjtu-agent-qq-bot",
-        "subcommand": "qq-bot",
-        "log": "qq_bot.systemd.log",
         "restart": "always",
         "has_timer": False,
         "wants_after": "network-online.target",
@@ -105,7 +81,7 @@ def _write_service_unit(
     """生成并写入 .service 单元文件，返回文件路径。"""
     content = f"""\
 [Unit]
-Description=SJTU Agent — {subcommand}
+Description=Telecom Agent — {subcommand}
 After={wants_after}
 
 [Service]
@@ -142,7 +118,7 @@ def _write_timer_unit(
 
     content = f"""\
 [Unit]
-Description=SJTU Agent timer — {unit_name}
+Description=Telecom Agent timer — {unit_name}
 
 [Timer]
 {schedule}
@@ -256,7 +232,7 @@ def install(
         "python_executable": py,
         "unit_dir": str(_SYSTEMD_USER_DIR),
         "services": written,
-        "note": "使用 'systemctl --user status sjtu-agent-*' 查看服务状态。",
+        "note": "使用 'systemctl --user status telecom-agent-*' 查看服务状态。",
     }
 
 

@@ -18,28 +18,28 @@ _DEFAULT_OUTPUT_DIR = Path.home() / "Library" / "LaunchAgents"
 
 _SERVICE_SPECS = {
     "daily-report": {
-        "label": "com.sjtu.daily-report",
+        "label": "com.telecom.daily-report",
         "subcommand": "daily-report",
         "log": "daily_report.launchd.log",
         "run_at_load": False,
         "schedule_type": "calendar",
     },
     "morning-report": {
-        "label": "com.sjtu.morning-report",
+        "label": "com.telecom.morning-report",
         "subcommand": "daily-report --type morning",
         "log": "morning_report.launchd.log",
         "run_at_load": False,
         "schedule_type": "calendar",
     },
     "noon-report": {
-        "label": "com.sjtu.noon-report",
+        "label": "com.telecom.noon-report",
         "subcommand": "daily-report --type noon",
         "log": "noon_report.launchd.log",
         "run_at_load": False,
         "schedule_type": "calendar",
     },
     "remind-check": {
-        "label": "com.sjtu.remind",
+        "label": "com.telecom.remind",
         "subcommand": "remind-check",
         "log": "remind_check.launchd.log",
         "run_at_load": True,
@@ -47,7 +47,7 @@ _SERVICE_SPECS = {
         "keep_alive": False,
     },
     "telegram-bot": {
-        "label": "com.sjtu.telegram-bot",
+        "label": "com.telecom.telegram-bot",
         "subcommand": "telegram-bot",
         "log": "telegram_bot.launchd.log",
         "run_at_load": True,
@@ -55,46 +55,15 @@ _SERVICE_SPECS = {
         "keep_alive": True,
     },
     "wechat-bot": {
-        "label": "com.sjtu.wechat-bot",
+        "label": "com.telecom.wechat-bot",
         "subcommand": "wechat-bot",
         "log": "wechat_bot.launchd.log",
         "run_at_load": True,
         "schedule_type": "none",
         "keep_alive": True,
     },
-    "feishu-bot": {
-        "label": "com.sjtu.feishu-bot",
-        "subcommand": "feishu-bot",
-        "log": "feishu_bot.launchd.log",
-        "run_at_load": True,
-        "schedule_type": "none",
-        "keep_alive": True,
-    },
-    "email-watcher": {
-        "label": "com.sjtu.email-watcher",
-        "subcommand": "email-watcher",
-        "log": "email_watcher.launchd.log",
-        "run_at_load": True,
-        "schedule_type": "none",
-        "keep_alive": True,
-    },
-    "qq-bot": {
-        "label": "com.sjtu.qq-bot",
-        "subcommand": "qq-bot",
-        "log": "qq_bot.launchd.log",
-        "run_at_load": True,
-        "schedule_type": "none",
-        "keep_alive": True,
-    },
-    "news-digest": {
-        "label": "com.sjtu.news-digest",
-        "subcommand": "news-digest",
-        "log": "news_digest.launchd.log",
-        "run_at_load": False,
-        "schedule_type": "calendar",
-    },
     "web": {
-        "label": "com.sjtu.web",
+        "label": "com.telecom.web",
         "subcommand": "web",
         "log": "web.launchd.log",
         "run_at_load": True,
@@ -110,7 +79,6 @@ def _build_plist(
     daily_report_time: tuple[int, int],
     remind_interval: int,
     telegram_throttle: int,
-    news_digest_time: tuple[int, int] = (10, 0),
 ) -> dict:
     spec = _SERVICE_SPECS[name]
     log_path = LOG_DIR / spec["log"]
@@ -124,9 +92,7 @@ def _build_plist(
         "EnvironmentVariables": {"PYTHONUNBUFFERED": "1"},
     }
     if spec["schedule_type"] == "calendar":
-        if name == "news-digest":
-            hour, minute = news_digest_time
-        elif name == "morning-report":
+        if name == "morning-report":
             hour, minute = (8, 0)
         elif name == "noon-report":
             hour, minute = (12, 0)
