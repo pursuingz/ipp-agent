@@ -778,6 +778,17 @@ class SetupConversation:
         except Exception as e:
             return False, str(e)
 
+    def _read_password_confirmed(self, label: str) -> str:
+        """读两遍密码，不一致就重读。第一遍直接回车返回空（由调用方决定含义）。"""
+        while True:
+            first = _read_secret(f"{label}: ").strip()
+            if not first:
+                return ""
+            again = _read_secret(f"再次输入{label}确认: ").strip()
+            if first == again:
+                return first
+            self.say("两次输入不一致，请重新输入。")
+
     def handle_telecom_account(self, status: dict) -> bool:
         import agent
         self.say("现在配置 Télécom Paris 校园账号 —— 用于登录、查成绩 / 课表 / 作业，以及收发邮件。")
@@ -799,8 +810,8 @@ class SetupConversation:
             school_username = raw.strip()
             break
 
-        self.say("接下来输入学校登录密码（cerbère 密码，输入会隐藏）。直接回车则取消这一步。")
-        school_password = _read_secret("学校密码: ").strip()
+        self.say("接下来输入学校登录密码（cerbère 密码，输入会隐藏，需输两遍确认）。直接回车则取消这一步。")
+        school_password = self._read_password_confirmed("学校密码")
         if not school_password:
             self.skipped_steps.add("telecom_account")
             self.say("没有收到密码，校园账号先不保存。")
@@ -811,8 +822,8 @@ class SetupConversation:
         email_username = self.prompt().strip()
         email_password = ""
         if email_username:
-            self.say("邮箱密码（输入会隐藏）。直接回车则跳过邮箱密码（之后可手动补 EMAIL_PASSWORD）。")
-            email_password = _read_secret("邮箱密码: ").strip()
+            self.say("邮箱密码（输入会隐藏，需输两遍确认）。直接回车则跳过邮箱密码（之后可手动补 EMAIL_PASSWORD）。")
+            email_password = self._read_password_confirmed("邮箱密码")
 
         result = agent.tool_save_credentials(
             school_id="telecom-paris",
