@@ -1,470 +1,186 @@
 #!/usr/bin/env python3
+"""daily_report.py — Telecom Paris / IP Paris daily study report via Telegram.
+
+Content: Moodle assignment DDLs + SynapseS schedule + an LLM action tip.
+Usage: python daily_report.py [--test] [--type morning|noon|evening]
+       --test  print only, do not push
 """
-daily_report.py — 每日学习汇报，通过 Telegram 推送
-
-内容：
-  1. 📚 DDL 提醒（7天内截止的作业，重点标注今日截止）
-  2. 📅 今日课表
-  3. 🔬 下次物理实验
-  4. 📢 教务处/水源最新通知
-  5. 💡 AI 综合学习建议
-
-用法：
-  python3 daily_report.py          # 生成并发送
-  python3 daily_report.py --test   # 只打印，不发送
-
-launchd 每天 22:00 自动运行。
-"""
-
-import json
-import sys
+import argparse
 import datetime as dt
-import traceback
+import json
+import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from telecom_agent.paths import CONFIG_PATH, DAILY_REPORT_LOG_PATH
+from telecom_agent.paths import CONFIG_PATH
 
 import agent
-import ddl_checker as dc
+from telecom_agent.campus.synapses import PARIS_TZ
 
-# ── Telegram 推送 ─────────────────────────────────────────────────────────────
 
 def _send_telegram(text: str) -> None:
-    """向所有 allowed_ids 分块推送 Telegram 消息。"""
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     if not cfg.get("telegram_enabled", True):
-        print("[daily_report] Telegram 推送已关闭，跳过")
+        print("[daily_report] Telegram disabled, skip")
         return
     token = cfg.get("telegram_token", "")
-    allowed_ids = cfg.get("telegram_allowed_ids", [])
-    if not token or not allowed_ids:
-        print("[daily_report] Telegram 未配置，跳过推送")
+    allowed = cfg.get("telegram_allowed_ids", [])
+    if not token or not allowed:
+        print("[daily_report] Telegram not configured, skip")
         return
-
-    import urllib.request
-    # Telegram 单条消息最大 4096 字符
-    chunks = [text[i:i+4000] for i in range(0, len(text), 4000)]
-    for uid in allowed_ids:
-        for chunk in chunks:
-            payload = json.dumps({
-                "chat_id": uid,
-                "text": chunk,
-                "parse_mode": "HTML",
-            }).encode()
-            req = urllib.request.Request(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                data=payload,
-                headers={"Content-Type": "application/json"},
-            )
-            try:
-                urllib.request.urlopen(req, timeout=15)
-            except Exception as e:
-                print(f"[daily_report] Telegram 推送失败 uid={uid}: {e}")
-
-
-def _html_to_post(text: str) -> list:
-    """将日报 HTML（<b>/<i>/<br>）转为飞书 post 格式的段落列表。支持嵌套标签。"""
-    import re
-    paragraphs = []
-    raw_paras = re.split(r"<br\s*/?>|\n", text)
-    for para in raw_paras:
-        para = para.strip()
-        if not para:
-            continue
-        elements = []
-        pos = 0
-        # 栈追踪当前活跃的样式
-        open_styles: list[str] = []
-        for m in re.finditer(r"<(/?)([bi])>", para):
-            tag_close, tag = m.groups()
-            # 标签前的纯文本（使用当前栈的样式）
-            prefix = para[pos:m.start()]
-            if prefix:
-                el = {"tag": "text", "text": prefix}
-                if open_styles:
-                    el["style"] = list(open_styles)
-                elements.append(el)
-            if not tag_close:
-                open_styles.append("bold" if tag == "b" else "italic")
-            else:
-                style = "bold" if tag == "b" else "italic"
-                if style in open_styles:
-                    open_styles.remove(style)
-                # 不在此处创建元素——合并到下一个 prefix 或 remaining
-            pos = m.end()
-        remaining = para[pos:]
-        if remaining:
-            el = {"tag": "text", "text": remaining}
-            if open_styles:
-                el["style"] = list(open_styles)
-            elements.append(el)
-        if elements:
-            paragraphs.append(elements)
-    return paragraphs
-
-
-def _send_feishu(text: str) -> None:
-    """通过飞书 API 向用户私聊推送日报（post 格式，支持 Markdown 渲染）。"""
     try:
-        cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return
-    if not cfg.get("feishu_enabled", True):
-        print("[daily_report] 飞书推送已关闭，跳过")
-        return
-    app_id = cfg.get("feishu_app_id", "")
-    app_secret = cfg.get("feishu_app_secret", "")
-    open_id = cfg.get("feishu_open_id", "")
-    if not app_id or not app_secret or not open_id:
-        print("[daily_report] 飞书未配置（feishu_app_id/secret/open_id），跳过推送")
-        return
+        import telebot
+        bot = telebot.TeleBot(token)
+        for i in range(0, len(text), 3500):
+            chunk = text[i:i + 3500]
+            for uid in allowed:
+                bot.send_message(uid, chunk, parse_mode="HTML")
+        print(f"[daily_report] pushed to {len(allowed)} user(s)")
+    except Exception as e:
+        print(f"[daily_report] Telegram push failed: {e}")
 
-    # 把 HTML 转为飞书 post 段落格式
-    post_paras = _html_to_post(text)
 
-    # 获取 tenant_access_token
-    import requests
+def _schedule_date(report_type: str, now: dt.datetime) -> str:
+    target = now + dt.timedelta(days=1) if report_type == "evening" else now
+    return target.strftime("%Y-%m-%d")
+
+
+def _collect(report_type: str, now: dt.datetime) -> dict:
+    out = {}
     try:
-        r = requests.post(
-            "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
-            json={"app_id": app_id, "app_secret": app_secret}, timeout=10,
+        out["ddls"] = agent.tool_get_ddls()
+    except Exception as e:
+        out["ddls"] = {"error": str(e)}
+    try:
+        out["schedule"] = agent.tool_get_schedule(
+            query_type="day", date=_schedule_date(report_type, now)
         )
-        if r.status_code != 200 or r.json().get("code") != 0:
-            print(f"[daily_report] 飞书 token 获取失败: {r.text[:100]}")
-            return
-        token = r.json()["tenant_access_token"]
     except Exception as e:
-        print(f"[daily_report] 飞书 token 请求异常: {e}")
-        return
+        out["schedule"] = {"error": str(e)}
+    return out
 
-    # 按段落数分块发送（post 格式有大段限制）
-    para_chunks = [post_paras[i:i + 25] for i in range(0, len(post_paras), 25)]
-    for para_chunk in para_chunks:
-        content = {"zh_cn": {"title": "", "content": para_chunk}}
-        body = {
-            "receive_id": open_id,
-            "msg_type": "post",
-            "content": json.dumps(content, ensure_ascii=False),
-        }
-        try:
-            r = requests.post(
-                "https://open.feishu.cn/open-apis/im/v1/messages",
-                params={"receive_id_type": "open_id"},
-                headers={"Authorization": f"Bearer {token}"},
-                json=body, timeout=15,
+
+def _open_ddls(ddls: dict) -> list:
+    if not isinstance(ddls, dict) or ddls.get("error"):
+        return []
+    return [d for d in ddls.get("ddls", []) if not d.get("submitted")]
+
+
+def _events(sched: dict) -> list:
+    if not isinstance(sched, dict) or sched.get("error"):
+        return []
+    return sched.get("events", [])
+
+
+def _fmt_data(data: dict, date_str: str) -> str:
+    parts = [f"Date: {date_str} (Europe/Paris)"]
+    ddls = data.get("ddls", {})
+    items = _open_ddls(ddls)
+    if isinstance(ddls, dict) and ddls.get("error"):
+        parts.append(f"\n[DDLs unavailable: {ddls['error']}]")
+    else:
+        parts.append(f"\n[Open assignments: {len(items)}]")
+        for it in items[:20]:
+            parts.append(
+                f"  - {it.get('due','')} | {it.get('school','')} | "
+                f"{it.get('course','')} | {it.get('name','')}"
             )
-            if r.status_code != 200 or r.json().get("code") != 0:
-                print(f"[daily_report] 飞书推送失败: {r.text[:100]}")
-                return
-        except Exception as e:
-            print(f"[daily_report] 飞书推送异常: {e}")
-            return
-    print("[daily_report] 飞书推送完成")
+    sched = data.get("schedule", {})
+    if isinstance(sched, dict) and sched.get("error"):
+        parts.append(f"\n[Schedule unavailable: {sched['error']}]")
+    else:
+        evs = _events(sched)
+        parts.append(f"\n[Classes: {len(evs)}]")
+        for e in evs[:12]:
+            parts.append(
+                f"  - {e.get('start','')}-{e.get('end','')} | "
+                f"{e.get('course','')} | {e.get('room','')}"
+            )
+    return "\n".join(parts)
 
 
-# ── 数据收集 ──────────────────────────────────────────────────────────────────
+_TYPE_HINT = {
+    "morning": "today's classes + assignments due today + a short morning tip",
+    "noon": "afternoon/evening classes + near deadlines + a midday tip",
+    "evening": "today's recap + tomorrow's classes + an evening tip",
+}
 
-def _get_news() -> str:
-    """从 NewsAggregator 获取最近新闻摘要。失败时返回空字符串。"""
-    try:
-        from telecom_agent.news_aggregator import NewsAggregator
-        agg = NewsAggregator()
-        md_digest, _ = agg.run(hours=24, top_k=4)
-        return md_digest or ""
-    except Exception as e:
-        print(f"[daily_report] 新闻获取失败: {e}")
-        return ""
-
-
-def _collect_data(report_type: str = "evening") -> dict:
-    """并行收集各平台数据，任何单项失败不影响其他项。"""
-    import concurrent.futures as cf
-
-    date_arg = "明天" if report_type == "evening" else "今天"
-    results = {}
-    tasks = {
-        "ddls":     lambda: agent.tool_get_ddls(),
-        "schedule": lambda: agent.tool_get_schedule(query_type="day", date=date_arg),
-        "lab":      lambda: agent.tool_get_next_lab(),
-        "jwc":      lambda: agent.tool_search_campus("通知 公告", sites=["jwc"], max_results=4),
-        "news":     lambda: _get_news(),
-    }
-
-    with cf.ThreadPoolExecutor(max_workers=4) as pool:
-        futures = {pool.submit(fn): key for key, fn in tasks.items()}
-        for fut in cf.as_completed(futures):
-            key = futures[fut]
-            try:
-                results[key] = fut.result()
-            except Exception as e:
-                print(f"[daily_report] {key} 获取失败: {e}")
-                results[key] = None
-
-    return results
-
-
-# ── AI 生成汇报 ───────────────────────────────────────────────────────────────
-
-_WEEKDAY_ZH = ["一", "二", "三", "四", "五", "六", "日"]
 
 def build_report(report_type: str = "evening") -> str:
-    """收集数据 → 调用 AI 生成中文汇报 → 返回 HTML 格式字符串。"""
-    now = dt.datetime.now(dc.CST)
-    date_str = f"{now.strftime('%Y年%m月%d日')}（星期{_WEEKDAY_ZH[now.weekday()]}）"
-    hour = now.hour
-    if report_type == "morning":
-        label = "晨间学习早报"
-    elif report_type == "noon":
-        label = "午间学习速报"
-    else:
-        label = "晚间学习日报"
+    now = dt.datetime.now(PARIS_TZ)
+    date_str = now.strftime("%Y-%m-%d")
+    data = _collect(report_type, now)
+    data_ctx = _fmt_data(data, date_str)
+    hint = _TYPE_HINT.get(report_type, _TYPE_HINT["evening"])
+    sched_label = "Tomorrow's classes" if report_type == "evening" else "Today's classes"
+    prompt = f"""You are a friendly study assistant for a Telecom Paris / IP Paris student. \
+Write a concise daily study report. Mirror the language of the course names (French or English).
 
-    print("[daily_report] 正在收集数据…")
-    data = _collect_data(report_type)
+Rules:
+- Telegram HTML only (<b> <i>); no Markdown, no * or # characters.
+- Friendly and brief, like a message from a friend.
+- This is the {report_type} report ({hint}).
+- Output exactly this structure (one blank line between sections):
 
-    # --- 拆解 DDL ---
-    all_ddls = (data.get("ddls") or {}).get("ddls", [])
-    today_ddls = [d for d in all_ddls if not d["expired"] and d["hours_left"] <= 24]
-    week_ddls  = [d for d in all_ddls if not d["expired"] and 24 < d["hours_left"] <= 7 * 24]
-    far_ddls   = [d for d in all_ddls if not d["expired"] and d["hours_left"] > 7 * 24]
+(line 1) a title with the date {date_str}
+Assignments: items due today / this week (or "nothing urgent"); note time left.
+{sched_label}: course name + time (or "no classes").
+Suggestion: 1-2 concrete tips based on deadline pressure.
 
-    schedule_raw = data.get("schedule")
-    lab_raw      = data.get("lab")
-    jwc_raw      = data.get("jwc")
-    news_raw     = data.get("news", "") or ""
-
-    # 午报：过滤掉上午已结束的课程（第 1-4 节，11:40 前结束）
-    noon_has_remaining = True
-    if report_type == "noon" and schedule_raw and isinstance(schedule_raw, dict):
-        courses = schedule_raw.get("courses", [])
-        if courses:
-            afternoon = [c for c in courses if c.get("slot_start", 0) >= 5]
-            noon_has_remaining = len(afternoon) > 0
-            schedule_raw = {**schedule_raw, "courses": afternoon}
-
-    # 确定课表标签
-    schedule_day_label = "明日" if report_type == "evening" else "今日"
-
-    # --- 构建给 AI 的数据上下文 ---
-    def _fmt_ddl(d):
-        h = d["hours_left"]
-        if h <= 24:
-            urgency = f"⚠️ 今日截止（{h}小时后）"
-        elif h <= 72:
-            urgency = f"明后天截止（约{h//24}天后）"
-        else:
-            urgency = f"{h//24}天后截止"
-        submitted = "✅ 已提交" if d.get("submitted") else ""
-        return f"[{d['platform']}] {d['course']} · {d['name']}  截止:{d['due']}  {urgency} {submitted}".strip()
-
-    ddl_section = "\n".join(_fmt_ddl(d) for d in all_ddls) if all_ddls else "（所有作业均已完成或无作业）"
-
-    # 从 schedule 提取课程列表文字
-    def _fmt_schedule(s):
-        if not s:
-            return "（获取失败）"
-        if isinstance(s, dict) and s.get("error"):
-            return f"（{s['error']}）"
-        courses = s.get("courses") if isinstance(s, dict) else None
-        if courses:
-            lines = []
-            for c in courses:
-                t = c.get("time_str") or c.get("time") or ""
-                room = c.get("room") or c.get("location") or ""
-                lines.append(f"{t} {c.get('name','未知课程')} @ {room}".strip())
-            return "\n".join(lines) if lines else f"（{schedule_day_label}无课）"
-        if report_type == "noon" and isinstance(s, dict) and not noon_has_remaining:
-            return "（上午课程已结束，下午及晚间无课）"
-        # fallback: 直接 JSON
-        return json.dumps(s, ensure_ascii=False)
-
-    def _fmt_lab(l):
-        if not l:
-            return "（未获取到，或近期无安排）"
-        d = l.get("datetime") or ""
-        weekday = l.get("weekday") or ""
-        return f"{l.get('name','')}  {d[:10]} {weekday} {l.get('time_str','')} @ {l.get('room','')}".strip()
-
-    def _fmt_jwc(j):
-        if not j:
-            return "（获取失败）"
-        items = j.get("results", []) if isinstance(j, dict) else []
-        if not items:
-            return "（暂无新通知）"
-        lines = []
-        for item in items[:3]:
-            title = item.get("title") or item.get("snippet") or "无标题"
-            url   = item.get("url") or item.get("link") or ""
-            lines.append(f"• {title}")
-            if url:
-                lines.append(f"  {url}")
-        return "\n".join(lines)
-
-    schedule_section_label = "明日课表" if report_type == "evening" else "今日课表"
-    data_ctx = f"""当前时间：{date_str} {now.strftime('%H:%M')}
-
-【DDL 汇总（共 {len(all_ddls)} 项未完成）】
-今日截止（{len(today_ddls)} 项）：
-{chr(10).join(_fmt_ddl(d) for d in today_ddls) or "（无）"}
-
-本周内截止（{len(week_ddls)} 项）：
-{chr(10).join(_fmt_ddl(d) for d in week_ddls) or "（无）"}
-
-更远期（{len(far_ddls)} 项）：
-{chr(10).join(_fmt_ddl(d) for d in far_ddls) or "（无）"}
-
-【{schedule_section_label}】
-{_fmt_schedule(schedule_raw)}
-
-【下次物理实验】
-{_fmt_lab(lab_raw)}
-
-【教务处最新通知】
-{_fmt_jwc(jwc_raw)}
-
-【校园新闻/水源热帖（近24h）】
-{news_raw or "（暂无）"}"""
-
-    _THINK_RE = __import__("re").compile(r"<think>.*?</think>", __import__("re").DOTALL)
-
-    _type_hints = {
-        "morning": "今日课程安排+今日截止DDL+晨间行动建议（如：早上有什么课、今天要交什么）",
-        "noon":   "下午及晚间课程安排+临近DDL提醒+午间行动建议（如：下午有什么课、明天截止的作业；上午课程已结束无需再提）",
-        "evening": "今日总结+明日课程预告+晚间行动建议（如：今天完成了什么、明天有什么课、要准备什么）",
-    }
-    hint = _type_hints.get(report_type, _type_hints["evening"])
-    schedule_prompt_header = "明日课程" if report_type == "evening" else "今日课程"
-    prompt = f"""你是一个贴心的学习助手，请根据以下数据为上海交通大学学生生成一份{label}。
-
-要求：
-- 使用 Telegram HTML 格式（只用 <b> <i> 标签，不用 Markdown），不要用 * # 符号
-- 语气友好简洁，像朋友发消息，不要太正式
-- 全部用中文
-- 时间段：现在是{report_type}（{hint}）
-- 按以下固定结构输出：
-
-第1行：📊 <b>{date_str} {label}</b>
-
-然后依次输出以下几节（每节空一行）：
-📚 <b>作业 DDL</b>：列出今日/本周截止任务（如无则写"暂无紧急 DDL ✅"）；每条注明距截止时间
-📅 <b>{schedule_prompt_header}</b>：课程名+时间（如无课则写"无课"）
-🔬 <b>下次实验</b>：时间、地点（如无则写"暂无安排"）
-📢 <b>教务通知</b>：最多2条关键通知摘要（如无则写"暂无新通知"）
-📰 <b>校园动态</b>：从校园新闻中选取1-2条最相关或有趣的摘要（如无则写"暂无"）
-💡 <b>行动建议</b>：根据当前 DDL 紧急程度和时段，用1-2句话给出具体建议
-
-以下是收集到的数据：
+Data:
 {data_ctx}"""
-
-    print("[daily_report] 正在生成汇报…")
     try:
-        agent_cfg = agent.load_agent_config()
-        client = agent._make_client(agent_cfg)
-        model = agent_cfg.get("model", "deepseek-chat")
-
-        if agent._is_anthropic_model(model):
-            resp = client.messages.create(
-                model=model,
-                max_tokens=4096,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            text = resp.content[0].text
-        else:
-            resp = client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=4096,
-            )
-            # DeepSeek Reasoner: reasoning_content 单独字段，直接取 content
-            choice = resp.choices[0].message
-            text = choice.content or ""
-
-        # 去除 DeepSeek 等模型嵌在 content 里的 <think>...</think> 推理块
-        text = _THINK_RE.sub("", text).strip()
-        # 防御：若仍以 <think> 开头说明截断未闭合，截取 </think> 后的部分
-        if text.startswith("<think>"):
-            idx = text.find("</think>")
-            text = text[idx + len("</think>"):].strip() if idx != -1 else ""
-        return text or "(报告生成失败，请重试)"
-
+        from telecom_agent.agent.chat_loop import load_agent_config
+        from telecom_agent.agent.runner import _make_client
+        cfg = load_agent_config()
+        client = _make_client(cfg)
+        resp = client.chat.completions.create(
+            model=cfg["model"],
+            messages=[{"role": "user", "content": prompt}],
+            timeout=60,
+        )
+        text = resp.choices[0].message.content or ""
+        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+        return cleaned or _fallback(data, date_str)
     except Exception as e:
-        print(f"[daily_report] AI 生成失败，降级为纯文本模式: {e}")
-        fallback_schedule_label = "明日课程" if report_type == "evening" else "今日课程"
-        return _fallback_report(date_str, today_ddls, week_ddls, far_ddls,
-                                _fmt_schedule(schedule_raw), _fmt_lab(lab_raw), _fmt_jwc(jwc_raw),
-                                fallback_schedule_label)
+        return _fallback(data, date_str, str(e))
 
 
-def _fallback_report(date_str, today_ddls, week_ddls, far_ddls,
-                     schedule_txt, lab_txt, jwc_txt,
-                     schedule_label: str = "今日课程") -> str:
-    """AI 不可用时的纯文本降级汇报。"""
-    lines = [f"📊 <b>{date_str} 学习日报</b>\n"]
-
-    lines.append("📚 <b>作业 DDL</b>")
-    if today_ddls:
-        for d in today_ddls:
-            lines.append(f"⚠️ 今日截止 {d['hours_left']}h | [{d['platform']}] {d['course']} · {d['name']}")
-    if week_ddls:
-        for d in week_ddls:
-            lines.append(f"• {d['hours_left']//24}天后 | [{d['platform']}] {d['course']} · {d['name']}")
-    if not today_ddls and not week_ddls:
-        lines.append("暂无7天内截止任务 ✅")
-
-    lines.append(f"\n📅 <b>{schedule_label}</b>\n{schedule_txt}")
-    lines.append(f"\n🔬 <b>下次实验</b>\n{lab_txt}")
-    lines.append(f"\n📢 <b>教务通知</b>\n{jwc_txt}")
+def _fallback(data: dict, date_str: str, err: str = "") -> str:
+    lines = [f"<b>{date_str} - daily report</b>", ""]
+    items = _open_ddls(data.get("ddls", {}))
+    lines.append("<b>Assignments</b>")
+    if items:
+        for it in items[:10]:
+            lines.append(f"  - {it.get('due','')} {it.get('course','')} {it.get('name','')}")
+    else:
+        lines.append("  nothing urgent")
+    lines.append("")
+    lines.append("<b>Classes</b>")
+    evs = _events(data.get("schedule", {}))
+    if evs:
+        for e in evs:
+            lines.append(f"  - {e.get('start','')}-{e.get('end','')} {e.get('course','')} {e.get('room','')}")
+    else:
+        lines.append("  no classes")
+    if err:
+        lines.append(f"\n<i>(LLM unavailable: {err})</i>")
     return "\n".join(lines)
 
 
-# ── 日志 ──────────────────────────────────────────────────────────────────────
+def main() -> None:
+    p = argparse.ArgumentParser(description="Telecom daily study report")
+    p.add_argument("--test", action="store_true", help="print only, do not push")
+    p.add_argument("--type", default="evening",
+                   choices=["morning", "noon", "evening"], help="report slot")
+    args = p.parse_args()
+    report = build_report(report_type=args.type)
+    print(report)
+    if not args.test:
+        _send_telegram(report)
 
-LOG_PATH = DAILY_REPORT_LOG_PATH
-MAX_LOG_BYTES = 200 * 1024  # 200 KB
-
-
-def _log(msg: str) -> None:
-    ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    line = f"[{ts}] {msg}\n"
-    print(line, end="")
-    try:
-        if LOG_PATH.exists() and LOG_PATH.stat().st_size > MAX_LOG_BYTES:
-            content = LOG_PATH.read_text(encoding="utf-8")
-            LOG_PATH.write_text(content[-MAX_LOG_BYTES//2:], encoding="utf-8")
-        with LOG_PATH.open("a", encoding="utf-8") as f:
-            f.write(line)
-    except Exception:
-        pass
-
-
-# ── 入口 ──────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--test", action="store_true", help="打印汇报但不发送")
-    parser.add_argument("--type", choices=["morning", "noon", "evening"],
-                        default="evening", help="汇报类型（morning/noon/evening）")
-    args = parser.parse_args()
-
-    _log(f"=== {args.type} 汇报开始 ===")
-    try:
-        report = build_report(report_type=args.type)
-        if args.test:
-            print("\n" + "="*60)
-            try:
-                print(report)
-            except UnicodeEncodeError:
-                print(report.encode(sys.stdout.encoding or "utf-8", errors="replace")
-                      .decode(sys.stdout.encoding or "utf-8", errors="replace"))
-            print("="*60)
-            _log("测试模式，未发送")
-        else:
-            _send_telegram(report)
-            _send_feishu(report)
-            _log("汇报已发送")
-    except Exception as e:
-        _log(f"[X] 发生错误: {e}")
-        traceback.print_exc()
+    main()
