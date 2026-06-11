@@ -17,12 +17,26 @@ import datetime
 import time
 import urllib.parse
 
-from telecom_agent.campus.session import load_session, session_age_seconds
+from telecom_agent.campus.session import load_session
 
 # SynapseS ENT-SESSION cookies are short-lived (hours); Moodle WS tokens live
 # much longer. Past this age we *warn* (without probing) that the session is
 # likely stale — it's a hint, not a verdict. `--check` gives the real answer.
 _LIKELY_STALE_AFTER_SECONDS = 6 * 3600
+
+
+def _age_seconds(saved_at) -> float | None:
+    """Seconds since ``saved_at`` (an ISO-8601 string), or None if unparseable."""
+    if not saved_at or not isinstance(saved_at, str):
+        return None
+    try:
+        ts = datetime.datetime.fromisoformat(saved_at)
+    except ValueError:
+        return None
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return (now - ts).total_seconds()
 
 
 def _synapses_host_cookies(school, session: dict) -> dict:
@@ -37,7 +51,7 @@ def _synapses_host_cookies(school, session: dict) -> dict:
 def session_status(school) -> dict:
     """Passive, no-network view of a school's saved session."""
     session = load_session(school.id)
-    age = session_age_seconds(school.id)
+    age = _age_seconds(session.get("saved_at"))
     return {
         "saved_at": session.get("saved_at"),
         "age_seconds": int(age) if age is not None else None,
