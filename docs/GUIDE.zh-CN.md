@@ -213,10 +213,11 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 | `telecom-agent doctor` | 打印运行时路径与配置状态（排查首选） |
 | `telecom-agent setup` | 交互式配置向导（仅 LLM + 可选 Playwright） |
 | `telecom-agent daily-report` | 生成并推送每日学习日报到 Telegram（`--test` 只打印；`--type morning\|noon\|evening`） |
-| `telecom-agent install-daemons` | 安装后台定时任务（日报 / 提醒 / 机器人常驻） |
+| `telecom-agent care-check` | 跑一次主动关怀检查（按用户画像 + 当日 DDL，经 Telegram 推送；定时见下） |
+| `telecom-agent install-daemons` | 安装后台定时任务（日报 / 提醒 / 关怀 / 机器人常驻） |
 | `telecom-agent web` | 本地 web 配置界面（localhost:7860） |
 | `telecom-agent update` | git pull + 重新安装 |
-| `telecom-agent mcp` | 启动 MCP server（供其他 AI agent 调用） |
+| `telecom-agent mcp` | 启动 MCP server（对外暴露 get_ddls / get_schedule 供其他 AI agent 调用） |
 | `telecom-agent add-mcp-server` / `add-skill` / `list-skills` / `manage-skill` | 扩展工具与技能 |
 
 > **定时日报**：跑一次 `telecom-agent install-daemons` 后会注册三个每日任务——
@@ -225,6 +226,11 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 > **内容**里的日期、今/明天课表按**巴黎时区**计算。日报只走 Telegram，未配置
 > Telegram 或未装 `pytelegrambotapi` 时自动跳过。装守护进程之前，日报只能手动
 > `telecom-agent daily-report` 触发。
+
+> **定时关怀**：装守护进程后默认还会注册两个每日任务——care-morning **08:00** /
+> care-evening **22:00**，按用户画像（情绪 / 作息 / 近期事件）+ 当日 DDL 经 Telegram
+> 推送主动关怀。只走 Telegram，`telegram_enabled=false` 时连同 Telegram 机器人一起
+> 跳过；不想要它每天推，可在安装时用 `--services` 指定子集排除这两个任务。
 
 ---
 
