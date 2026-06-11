@@ -784,6 +784,7 @@ class SetupConversation:
             first = _read_secret(f"{label}: ").strip()
             if not first:
                 return ""
+            self.say(f"请再输入一次{label}以确认。")
             again = _read_secret(f"再次输入{label}确认: ").strip()
             if first == again:
                 return first
