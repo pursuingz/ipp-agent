@@ -6,13 +6,15 @@ care_check.py — 定时主动关怀脚本
 根据情绪状态、近期事件、作息等信息判断是否需要发送关怀消息，
 并通过 Telegram Bot 推送给白名单用户。
 
+时间一律按 Europe/Paris 计算（作息时段、冷却期判断），与校园数据保持同一时区。
+
 调度方式：由 launchd（macOS）或 Task Scheduler（Windows）定时触发。
 """
 
 import json
 import sys
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -25,13 +27,9 @@ from telecom_agent.paths import (
     atomic_write_json,
     read_json_safe,
 )
+from telecom_agent.campus.synapses import PARIS_TZ
 from dotenv import load_dotenv
 load_dotenv(ENV_PATH)
-
-import ddl_checker as dc
-
-# CST 时区，避免 datetime.now() 受系统时区/DST 影响导致冷却期错乱
-CST = timezone(timedelta(hours=8))
 
 # ── 关怀冷却期（同一类型的关怀最少间隔多少小时）────────────────────────────
 _CARE_COOLDOWN: dict[str, int] = {
@@ -72,15 +70,15 @@ def _can_send(state: dict, care_type: str) -> bool:
         last_dt = datetime.fromisoformat(last_ts)
         # 兼容历史 naive 时间戳（之前版本写入时未带时区）
         if last_dt.tzinfo is None:
-            last_dt = last_dt.replace(tzinfo=CST)
+            last_dt = last_dt.replace(tzinfo=PARIS_TZ)
         cooldown_h = _CARE_COOLDOWN.get(care_type, 12)
-        return datetime.now(CST) - last_dt > timedelta(hours=cooldown_h)
+        return datetime.now(PARIS_TZ) - last_dt > timedelta(hours=cooldown_h)
     except Exception:
         return True
 
 
 def _mark_sent(state: dict, care_type: str) -> None:
-    state[f"last_{care_type}"] = datetime.now(CST).isoformat()
+    state[f"last_{care_type}"] = datetime.now(PARIS_TZ).isoformat()
 
 
 def _send_care(message: str) -> bool:
@@ -106,24 +104,13 @@ def _send_care(message: str) -> bool:
 
 
 def _get_urgent_ddls() -> list[dict]:
-    """获取24小时内截止的 DDL 列表。"""
+    """获取 24 小时内截止、尚未提交的 Moodle DDL 列表。"""
     try:
-        cfg = dc.load_config()
-        import ddl_checker as dc2
-        import datetime as _dt
-        now = _dt.datetime.now(dc2.CST)
+        from telecom_agent.campus.ddl import collect_ddls
+        now = datetime.now(PARIS_TZ)
         deadline = now + timedelta(hours=24)
-        all_ddl = []
-        try:
-            all_ddl.extend(dc2.fetch_canvas(cfg))
-        except Exception:
-            pass
-        try:
-            all_ddl.extend(dc2.fetch_aihaoke(cfg))
-        except Exception:
-            pass
         urgent = []
-        for item in all_ddl:
+        for item in collect_ddls(include_past=False):
             due = item.get("due")
             if due and now < due <= deadline and not item.get("submitted"):
                 hours_left = int((due - now).total_seconds() / 3600)
@@ -140,7 +127,7 @@ def _get_urgent_ddls() -> list[dict]:
 
 
 def run_care_check() -> None:
-    now = datetime.now(CST)
+    now = datetime.now(PARIS_TZ)
     hour = now.hour
     profile = _load_profile()
     state = _load_care_state()

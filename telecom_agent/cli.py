@@ -248,10 +248,6 @@ def _cmd_chat(args: argparse.Namespace) -> int:
     return _run_module("agent", args.script_args)
 
 
-def _cmd_setup_config(args: argparse.Namespace) -> int:
-    return _run_script("setup_config", args.script_args)
-
-
 def _cmd_login(args: argparse.Namespace) -> int:
     from telecom_agent.config import cfg
     from telecom_agent.campus.auth import login_school, ManualLoginRequired
@@ -418,6 +414,10 @@ def _cmd_telegram_bot(args: argparse.Namespace) -> int:
 
 def _cmd_remind_check(args: argparse.Namespace) -> int:
     return _run_script("remind_check", args.script_args)
+
+
+def _cmd_care_check(args: argparse.Namespace) -> int:
+    return _run_script("care_check", args.script_args)
 
 
 def _cmd_mcp(args: argparse.Namespace) -> int:
@@ -595,7 +595,6 @@ def build_parser() -> argparse.ArgumentParser:
     register_setup_parser(subparsers, _parse_hhmm)
 
     _add_passthrough_parser(subparsers, "chat", "start interactive chat mode", _cmd_chat)
-    _add_passthrough_parser(subparsers, "setup-config", "build config.json from browser cookies", _cmd_setup_config)
     login_p = subparsers.add_parser("login", help="authenticate to enabled schools (Playwright SSO)")
     login_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
     login_p.add_argument("--show", action="store_true", help="run the browser headful (debug)")
@@ -622,6 +621,7 @@ def build_parser() -> argparse.ArgumentParser:
     daily_rpt.set_defaults(func=_cmd_daily_report)
     _add_passthrough_parser(subparsers, "telegram-bot", "start the Telegram bot", _cmd_telegram_bot)
     _add_passthrough_parser(subparsers, "remind-check", "run the reminder daemon once", _cmd_remind_check)
+    _add_passthrough_parser(subparsers, "care-check", "run the proactive care daemon once", _cmd_care_check)
     _add_passthrough_parser(subparsers, "mcp", "start the MCP server", _cmd_mcp)
     _add_passthrough_parser(subparsers, "wechat-bot", "start the WeChat ilink bot (long-polling)", _cmd_wechat_bot)
 
