@@ -85,6 +85,14 @@ _SERVICE_SPECS = {
         "has_timer": False,
         "wants_after": "network-online.target",
     },
+    "email-watcher": {
+        "unit_name": "telecom-agent-email-watcher",
+        "subcommand": "email-watcher",
+        "log": "email_watcher.systemd.log",
+        "restart": "always",
+        "has_timer": False,
+        "wants_after": "network-online.target",
+    },
 }
 
 

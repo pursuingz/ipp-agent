@@ -420,6 +420,10 @@ def _cmd_care_check(args: argparse.Namespace) -> int:
     return _run_script("care_check", args.script_args)
 
 
+def _cmd_email_watcher(args: argparse.Namespace) -> int:
+    return _run_script("email_watcher", args.script_args)
+
+
 def _cmd_mcp(args: argparse.Namespace) -> int:
     return _run_script("mcp_server", args.script_args)
 
@@ -622,6 +626,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_passthrough_parser(subparsers, "telegram-bot", "start the Telegram bot", _cmd_telegram_bot)
     _add_passthrough_parser(subparsers, "remind-check", "run the reminder daemon once", _cmd_remind_check)
     _add_passthrough_parser(subparsers, "care-check", "run the proactive care daemon once", _cmd_care_check)
+    _add_passthrough_parser(subparsers, "email-watcher", "watch the mailbox and push new mail over Telegram", _cmd_email_watcher)
     _add_passthrough_parser(subparsers, "mcp", "start the MCP server", _cmd_mcp)
     _add_passthrough_parser(subparsers, "wechat-bot", "start the WeChat ilink bot (long-polling)", _cmd_wechat_bot)
 

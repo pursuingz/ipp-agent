@@ -78,6 +78,12 @@ _SERVICE_SPECS = {
         "log": "wechat_bot.task.log",
         "schedule": "onlogon",  # 登录时启动
     },
+    "email-watcher": {
+        "task_name": f"{_TASK_PREFIX}-EmailWatcher",
+        "subcommand": "email-watcher",
+        "log": "email_watcher.task.log",
+        "schedule": "onlogon",  # 登录时启动，常驻轮询
+    },
     "web": {
         "task_name": f"{_TASK_PREFIX}-Web",
         "subcommand": "web --no-browser",
@@ -212,7 +218,7 @@ def install(
         })
 
         # 立即触发一次（telegram-bot / wechat-bot / web，类似 run_at_load）
-        if load and success and name in ("telegram-bot", "wechat-bot", "web"):
+        if load and success and name in ("telegram-bot", "wechat-bot", "web", "email-watcher"):
             subprocess.run(["schtasks", "/Run", "/TN", task_name], capture_output=True)
 
     return {

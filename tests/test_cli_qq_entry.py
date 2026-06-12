@@ -6,21 +6,22 @@ import telecom_agent.cli as cli
 
 
 def test_disconnected_bot_subcommands_removed():
-    """Phase 5: feishu/qq bots + email-watcher/news-digest are disconnected.
+    """Phase 5: feishu/qq bots + news-digest are disconnected.
 
     The script files stay on disk, but the CLI no longer registers these
-    subcommands. wechat-bot and telegram-bot remain.
+    subcommands. wechat-bot, telegram-bot and email-watcher remain
+    (email-watcher was re-wired as a resident Telegram-push service).
     """
     parser = cli.build_parser()
     # argparse exits with SystemExit(2) on an unknown subcommand.
-    for gone in ("qq-bot", "feishu-bot", "email-watcher", "news-digest"):
+    for gone in ("qq-bot", "feishu-bot", "news-digest"):
         try:
             parser.parse_args([gone])
             raise AssertionError(f"{gone} should no longer be a valid subcommand")
         except SystemExit as exc:
             assert exc.code != 0
 
-    for kept in ("wechat-bot", "telegram-bot"):
+    for kept in ("wechat-bot", "telegram-bot", "email-watcher"):
         args = parser.parse_args([kept])
         assert args.command == kept
 

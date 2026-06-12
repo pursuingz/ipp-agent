@@ -42,6 +42,10 @@ _SERVICE_SPECS = {
         "session_name": "wechat-bot",
         "subcommand": "wechat-bot",
     },
+    "email-watcher": {
+        "session_name": "email-watcher",
+        "subcommand": "email-watcher",
+    },
     "web": {
         "session_name": "web",
         "subcommand": "web --no-browser",

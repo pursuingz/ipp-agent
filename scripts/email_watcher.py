@@ -27,13 +27,14 @@ import os
 import ssl
 import sys
 import time
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from telecom_agent.paths import CONFIG_PATH, DATA_DIR, ENV_PATH, atomic_write_json, read_json_safe
+from telecom_agent.campus.synapses import PARIS_TZ
 
 _STATE_PATH = DATA_DIR / "email_watcher_state.json"
 _CHECK_INTERVAL = 60
@@ -41,8 +42,6 @@ _CHECK_INTERVAL = 60
 _IMAP_HOST = "z.imt.fr"
 _IMAP_PORT = 993
 _BODY_PREVIEW_LEN = 200
-
-CST = timezone(timedelta(hours=8))
 
 
 def _get_creds() -> tuple[str, str]:
@@ -121,7 +120,7 @@ def _save_state(last_uid: int, sent_uids: set) -> None:
     atomic_write_json(_STATE_PATH, {
         "last_uid": last_uid,
         "sent_uids": uids_list,
-        "last_check": datetime.now(CST).isoformat(),
+        "last_check": datetime.now(PARIS_TZ).isoformat(),
     })
 
 
@@ -247,7 +246,7 @@ def run_once(last_push_time: float = 0.0) -> float:
             new_last = max(state["last_uid"], uid)
             _save_state(new_last, state["sent_uids"])
             state["last_uid"] = new_last
-        print(f"[{datetime.now(CST):%H:%M}] 新邮件 uid={uid} {em['subject'][:30]} "
+        print(f"[{datetime.now(PARIS_TZ):%H:%M}] 新邮件 uid={uid} {em['subject'][:30]} "
               f"推送{'OK' if ok else 'FAIL'}")
 
     return last_push_time

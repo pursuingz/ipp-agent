@@ -78,6 +78,14 @@ _SERVICE_SPECS = {
         "schedule_type": "none",
         "keep_alive": True,
     },
+    "email-watcher": {
+        "label": "com.telecom.email-watcher",
+        "subcommand": "email-watcher",
+        "log": "email_watcher.launchd.log",
+        "run_at_load": True,
+        "schedule_type": "none",
+        "keep_alive": True,
+    },
     "web": {
         "label": "com.telecom.web",
         "subcommand": "web",
