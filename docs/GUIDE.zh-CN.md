@@ -214,7 +214,8 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 | `telecom-agent setup` | 交互式配置向导（仅 LLM + 可选 Playwright） |
 | `telecom-agent daily-report` | 生成并推送每日学习日报到 Telegram（`--test` 只打印；`--type morning\|noon\|evening`） |
 | `telecom-agent care-check` | 跑一次主动关怀检查（按用户画像 + 当日 DDL，经 Telegram 推送；定时见下） |
-| `telecom-agent install-daemons` | 安装后台定时任务（日报 / 提醒 / 关怀 / 机器人常驻） |
+| `telecom-agent email-watcher` | 常驻监控邮箱（z.imt.fr，只读），有新邮件经 Telegram 推送（`--once` 只查一次；定时见下） |
+| `telecom-agent install-daemons` | 安装后台定时任务（日报 / 提醒 / 关怀 / 邮件监控 / 机器人常驻） |
 | `telecom-agent web` | 本地 web 配置界面（localhost:7860） |
 | `telecom-agent update` | git pull + 重新安装 |
 | `telecom-agent mcp` | 启动 MCP server（对外暴露 get_ddls / get_schedule 供其他 AI agent 调用） |
@@ -231,6 +232,17 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 > care-evening **22:00**，按用户画像（情绪 / 作息 / 近期事件）+ 当日 DDL 经 Telegram
 > 推送主动关怀。只走 Telegram，`telegram_enabled=false` 时连同 Telegram 机器人一起
 > 跳过；不想要它每天推，可在安装时用 `--services` 指定子集排除这两个任务。
+
+> **邮件监控**：装守护进程后默认还会注册一个**常驻**服务 email-watcher（与机器人
+> 同类，开机自启），每 60s 用**只读** IMAP 登录 z.imt.fr 查新邮件，有新邮件把
+> 「发件人 / 主题 / 时间 / 正文预览」推到 Telegram。只读，绝不发送/删除/标记邮件。
+> 需要 `EMAIL_USERNAME/PASSWORD`（或 `SCHOOL_TELECOM_PARIS_*`）+ Telegram 凭据，缺则
+> 静默跳过。只走 Telegram，`telegram_enabled=false` 时一并跳过；不想要可在安装时用
+> `--services` 排除 `email-watcher`。**隐私提示**：邮件主题与正文预览会进入 Telegram
+> 聊天记录（第三方服务器）。本地侧：状态文件 `email_watcher_state.json` 只存 UID 数字
+> 与时间戳（无邮件内容）；运行日志只 print「主题前 30 字」一行（无正文、无发件人），
+> 且 Windows 任务计划用 `pythonw.exe` 跑、print 被丢弃不落盘，systemd/launchd 才会写到
+> `logs/email_watcher.*.log`。
 
 ---
 
