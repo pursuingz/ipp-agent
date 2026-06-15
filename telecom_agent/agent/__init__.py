@@ -5,20 +5,17 @@ from telecom_agent.agent.prompts import (
 from telecom_agent.agent.tools import (
     TOOLS, run_tool,
     tool_check_setup, tool_get_ddls, tool_get_grades,
-    tool_get_schedule, tool_query_grades,
+    tool_get_schedule,
     tool_add_reminder, tool_list_reminders, tool_remove_reminder,
     tool_read_emails, tool_search_emails, tool_send_email,
     tool_download_assignments, tool_list_assignment_files, tool_read_assignment_file,
     tool_parse_local_file, tool_parse_local_files, tool_install_parse_backend,
-    tool_search_campus, tool_browse_mysjtu,
     tool_save_credentials, tool_login_platform,
-    tool_setup_canvas, tool_setup_shuiyuan,
+    tool_setup_canvas,
     tool_add_mcp_server, tool_add_skill, tool_create_skill, tool_list_skills, tool_manage_skill,
-    tool_setup_telegram, tool_setup_wechat, tool_setup_feishu, tool_setup_qq,
-    tool_qq_add_user, tool_qq_list_users, tool_qq_remove_user,
+    tool_setup_telegram, tool_setup_wechat,
     tool_execute_python, tool_get_user_profile, tool_update_user_profile,
     tool_list_canvas_assignments, tool_submit_canvas_assignment,
-    tool_refresh_mysjtu_catalog,
     _fetch_ddls_parallel, _ddl_cache_get,
 )
 from telecom_agent.agent.runner import (

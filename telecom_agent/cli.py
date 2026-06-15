@@ -240,7 +240,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
     except Exception:
         new_version = "（重新打开终端后生效）"
     print(f"\n[OK] 更新完成！当前版本：{new_version}")
-    print("  如果 feishu-bot 等功能未生效，请重新打开终端。")
+    print("  如果 bot 等功能未生效，请重新打开终端。")
     return 0
 
 

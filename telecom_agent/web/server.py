@@ -171,9 +171,6 @@ def _get_status() -> dict:
     # Telegram
     has_telegram = bool(cfg.get("telegram_token"))
 
-    # Feishu / Lark
-    has_feishu = bool(cfg.get("feishu_app_id") and cfg.get("feishu_app_secret"))
-
     # aihaoke / phycai cookies
     has_aihaoke = bool(cfg.get("aihaoke_cookies", {}).get("haoke-token"))
     has_phycai = bool(cfg.get("phycai_cookies"))
@@ -187,14 +184,12 @@ def _get_status() -> dict:
     # Push channel toggles
     telegram_enabled = bool(cfg.get("telegram_enabled", True))
     wechat_enabled = bool(cfg.get("wechat_enabled", True))
-    feishu_enabled = bool(cfg.get("feishu_enabled", True))
 
     return {
         "api": has_api,
         "canvas": has_canvas,
         "jaccount": has_jaccount,
         "telegram": has_telegram,
-        "feishu": has_feishu,
         "aihaoke": has_aihaoke,
         "phycai": has_phycai,
         "mooc": has_mooc,
@@ -205,7 +200,6 @@ def _get_status() -> dict:
         "anthropic": has_anthropic,
         "telegram_enabled": telegram_enabled,
         "wechat_enabled": wechat_enabled,
-        "feishu_enabled": feishu_enabled,
     }
 
 
@@ -269,15 +263,9 @@ def _get_config_values() -> dict:
         "telegram_token_masked": _mask(cfg.get("telegram_token", "")),
         "telegram_token_set": bool(cfg.get("telegram_token")),
         "telegram_allowed_ids": cfg.get("telegram_allowed_ids", []),
-        "feishu_app_id": cfg.get("feishu_app_id", ""),
-        "feishu_app_id_set": bool(cfg.get("feishu_app_id")),
-        "feishu_app_secret_masked": _mask(cfg.get("feishu_app_secret", "")),
-        "feishu_app_secret_set": bool(cfg.get("feishu_app_secret")),
-        "feishu_allowed_open_ids": cfg.get("feishu_allowed_open_ids", []),
         "wechat_set": bool(cfg.get("wechat_bot_token")),
         "telegram_enabled": bool(cfg.get("telegram_enabled", True)),
         "wechat_enabled": bool(cfg.get("wechat_enabled", True)),
-        "feishu_enabled": bool(cfg.get("feishu_enabled", True)),
         "presets": PRESETS,
     }
 
@@ -690,38 +678,6 @@ def _wechat_qr_status(qrcode_key: str, ilink_base: str) -> dict:
         return {"status": "expired", "code": code}
 
 
-def _start_feishu_bot() -> dict:
-    """安装（若需要）并通过 launchctl 启动飞书 bot。"""
-    import sys as _sys
-    if _sys.platform != "darwin":
-        return {"ok": False, "error": "目前仅支持 macOS 通过 launchd 自动启动；其他平台请手动运行 `sjtu-agent feishu-bot`。"}
-    cfg = _read_config()
-    if not (cfg.get("feishu_app_id") and cfg.get("feishu_app_secret")):
-        return {"ok": False, "error": "请先填写并保存飞书 App ID / App Secret"}
-    try:
-        from telecom_agent.scheduler import install_daemons
-        from pathlib import Path as _P
-        install_daemons(
-            service_names=("feishu-bot",),
-            python_executable=_P(_sys.executable),
-            load=True,
-        )
-    except Exception as exc:
-        return {"ok": False, "error": f"安装 launchd 服务失败：{exc}"}
-    try:
-        import subprocess as _sp, os as _os
-        uid = _os.getuid()
-        r = _sp.run(
-            ["launchctl", "kickstart", "-k", f"gui/{uid}/com.sjtu.feishu-bot"],
-            capture_output=True, text=True, timeout=10,
-        )
-        if r.returncode == 0:
-            return {"ok": True, "message": "✅ 飞书 bot 已启动；现在可以在飞书里搜索 bot 私聊试试。"}
-        return {"ok": False, "error": f"launchctl kickstart 失败：{r.stderr.strip() or r.stdout.strip()}"}
-    except Exception as exc:
-        return {"ok": False, "error": f"launchctl 调用失败：{exc}"}
-
-
 # ── HTTP Handler ──────────────────────────────────────────────────────────────
 
 class _Handler(BaseHTTPRequestHandler):
@@ -841,8 +797,6 @@ class _Handler(BaseHTTPRequestHandler):
             global _chat_history
             _chat_history = []
             self._send_json({"ok": True})
-        elif path == "/api/feishu/start":
-            self._send_json(_start_feishu_bot())
         else:
             self.send_response(404)
             self.end_headers()
@@ -856,8 +810,6 @@ class _Handler(BaseHTTPRequestHandler):
                 self._save_credentials(body)
             elif section == "telegram":
                 self._save_telegram(body)
-            elif section == "feishu":
-                self._save_feishu(body)
             elif section == "push_channels":
                 self._save_push_channels(body)
             else:
@@ -940,30 +892,12 @@ class _Handler(BaseHTTPRequestHandler):
             _write_config(cfg_updates)
 
 
-    def _save_feishu(self, body: dict) -> None:
-        cfg_updates: dict = {}
-        if body.get("feishu_app_id"):
-            cfg_updates["feishu_app_id"] = body["feishu_app_id"].strip()
-        if body.get("feishu_app_secret"):
-            cfg_updates["feishu_app_secret"] = body["feishu_app_secret"].strip()
-        if "feishu_allowed_open_ids" in body:
-            ids = body["feishu_allowed_open_ids"]
-            if isinstance(ids, list):
-                cfg_updates["feishu_allowed_open_ids"] = [str(i).strip() for i in ids if str(i).strip()]
-            elif isinstance(ids, str):
-                raw_ids = [i.strip() for i in re.split(r"[,\s]+", ids) if i.strip()]
-                cfg_updates["feishu_allowed_open_ids"] = raw_ids
-        if cfg_updates:
-            _write_config(cfg_updates)
-
     def _save_push_channels(self, body: dict) -> None:
         cfg_updates: dict = {}
         if "telegram_enabled" in body:
             cfg_updates["telegram_enabled"] = bool(body["telegram_enabled"])
         if "wechat_enabled" in body:
             cfg_updates["wechat_enabled"] = bool(body["wechat_enabled"])
-        if "feishu_enabled" in body:
-            cfg_updates["feishu_enabled"] = bool(body["feishu_enabled"])
         if cfg_updates:
             _write_config(cfg_updates)
 
@@ -988,7 +922,6 @@ class _Handler(BaseHTTPRequestHandler):
                     name = {
                         "telegram_enabled": "telegram-bot",
                         "wechat_enabled": "wechat-bot",
-                        "feishu_enabled": "feishu-bot",
                     }.get(key)
                     if name is None or name not in _SERVICE_SPECS:
                         continue

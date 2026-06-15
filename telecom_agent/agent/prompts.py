@@ -100,8 +100,8 @@ def build_date_context() -> str:
 
     Telecom fork: the campus tools (get_ddls / get_schedule / get_grades) read
     live Moodle/SynapseS data in Europe/Paris and take no academic-term args, so
-    this only states the current date — no SJTU semester (xnm/xqm) translation
-    and no query_grades hints. Shared by the CLI chat loop and both bots.
+    this only states the current date — no academic-term (semester) translation
+    or grade-query hints. Shared by the CLI chat loop and both bots.
     """
     import datetime as _dt
     # Lazy import: prompts.py is imported by runner/chat_loop; keep campus out of
