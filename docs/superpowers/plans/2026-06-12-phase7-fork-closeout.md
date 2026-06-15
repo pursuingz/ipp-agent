@@ -53,10 +53,13 @@
 - ⚠️ 原计划"与飞书清理一轮做完"已不成立（飞书已单独删完）；拆分时注意别再次翻动飞书改动区。
 - 验证：`pytest`；CLI 与 bot 启动正常，campus 工具（`get_ddls`/`get_schedule`/`get_grades`）可达。
 
-## P2 — scheduler 其余后端 SJTU 残留
+## P2 — scheduler 其余后端 SJTU 残留（✅ 已完成，2026-06-15 核查）
 
-- `psmuxd.py` / `systemd.py` / `launchd.py` 仍带 feishu/qq/email specs 与 `com.sjtu.*` 标签。
-- 即使非当前平台也要 telecom 化（与 P0 删飞书在 taskschd 上的改动统一口径）。
+- 核查结论：四个后端已全部 telecom 化，无 feishu/qq/`com.sjtu.*` 残留。
+  - `launchd.py` label `com.telecom.*`；`systemd.py` unit `telecom-agent-*`（`Description=Telecom Agent`）；`psmuxd.py` namespace `telecom-agent`；`taskschd.py` prefix `TelecomAgent`。
+  - 四者注册的服务统一为 daily/morning/noon-report、remind、care-morning/evening、telegram、wechat、email-watcher、web。
+- 唯一的 `SJTUAgent-*`（含 `FeishuBot`/`QQBot`）只在 `taskschd.py` 的 `_LEGACY_TASK_NAMES` 里，是 install 时清理旧版孤儿任务的名单（**故意保留**）。
+- 本项实为之前 care-check / email-watcher telecom 化时一并清掉，原计划基于过时 grep 的误判，无需再动。
 
 ---
 
