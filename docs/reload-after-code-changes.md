@@ -9,7 +9,7 @@
 如果你之前运行过 `pip install .`（没有 `-e`），site-packages 中会复制一份旧代码，后续修改 repo 中的源码不会生效。**必须先卸载再改为 editable 模式：**
 
 ```bash
-pip uninstall sjtu-agent -y
+pip uninstall telecom-agent -y
 pip install -e .
 ```
 
@@ -21,40 +21,42 @@ pip install -e .
 
 ### macOS（launchd）
 
-如果你通过 `sjtu-agent install-daemons` 安装了后台服务：
+如果你通过 `telecom-agent install-daemons` 安装了后台服务：
 
 ```bash
 # 查看当前服务状态
-launchctl list | grep sjtu
+launchctl list | grep telecom
 
-# 逐个卸载
-launchctl unload ~/Library/LaunchAgents/com.sjtu.daily-report.plist
-launchctl unload ~/Library/LaunchAgents/com.sjtu.news-digest.plist
-launchctl unload ~/Library/LaunchAgents/com.sjtu.remind.plist
-launchctl unload ~/Library/LaunchAgents/com.sjtu.telegram-bot.plist
-launchctl unload ~/Library/LaunchAgents/com.sjtu.web.plist
-launchctl unload ~/Library/LaunchAgents/com.sjtu.wechat-bot.plist
+# 逐个卸载（label 前缀统一为 com.telecom.*）
+launchctl unload ~/Library/LaunchAgents/com.telecom.daily-report.plist
+launchctl unload ~/Library/LaunchAgents/com.telecom.remind.plist
+launchctl unload ~/Library/LaunchAgents/com.telecom.care-morning.plist
+launchctl unload ~/Library/LaunchAgents/com.telecom.care-evening.plist
+launchctl unload ~/Library/LaunchAgents/com.telecom.email-watcher.plist
+launchctl unload ~/Library/LaunchAgents/com.telecom.telegram-bot.plist
+launchctl unload ~/Library/LaunchAgents/com.telecom.wechat-bot.plist
+launchctl unload ~/Library/LaunchAgents/com.telecom.web.plist
 
 # 强制终止任何残留的 Python 进程
-pkill -9 -f "sjtu-agent|wechat_bot|telegram_bot|feishu_bot|remind_check|daily_report|news_digest"
+pkill -9 -f "telecom-agent|wechat_bot|telegram_bot|remind_check|care_check|daily_report|email_watcher"
 ```
 
 ### Linux（systemd）
 
 ```bash
 # 查看状态
-systemctl --user list-units | grep sjtu
+systemctl --user list-units | grep telecom
 
 # 停止所有服务
-systemctl --user stop 'sjtu-agent-*'
+systemctl --user stop 'telecom-agent-*'
 
 # 强制终止残留进程
-pkill -9 -f "sjtu-agent|wechat_bot|telegram_bot|feishu_bot|remind_check|daily_report|news_digest"
+pkill -9 -f "telecom-agent|wechat_bot|telegram_bot|remind_check|care_check|daily_report|email_watcher"
 ```
 
 ### 前台手动运行
 
-如果你是在终端里直接运行 `python wechat_bot.py` 或 `sjtu-agent telegram-bot`：
+如果你是在终端里直接运行 `python wechat_bot.py` 或 `telecom-agent telegram-bot`：
 
 - 按 `Ctrl+C` 停止当前进程
 - 或者另开一个终端执行 `pkill -9 -f wechat_bot`
@@ -67,12 +69,12 @@ DDL、课表等数据有磁盘缓存，旧缓存可能包含错误的时间或�
 
 ```bash
 # macOS
-rm -f ~/Library/Application\ Support/sjtu-agent/.ddl_cache.json
-rm -f ~/Library/Application\ Support/sjtu-agent/.schedule_cache.json
+rm -f ~/Library/Application\ Support/telecom-agent/.ddl_cache.json
+rm -f ~/Library/Application\ Support/telecom-agent/.schedule_cache.json
 
 # Linux
-rm -f ~/.local/share/sjtu-agent/.ddl_cache.json
-rm -f ~/.local/share/sjtu-agent/.schedule_cache.json
+rm -f ~/.local/share/telecom-agent/.ddl_cache.json
+rm -f ~/.local/share/telecom-agent/.schedule_cache.json
 ```
 
 ---
@@ -82,7 +84,7 @@ rm -f ~/.local/share/sjtu-agent/.schedule_cache.json
 ### 方式 A：重新安装守护进程（推荐用于长期运行）
 
 ```bash
-sjtu-agent install-daemons
+telecom-agent install-daemons
 ```
 
 这会重新生成 plist/.service 文件并加载最新代码。
@@ -90,9 +92,8 @@ sjtu-agent install-daemons
 ### 方式 B：前台手动启动（适合调试）
 
 ```bash
-sjtu-agent wechat-bot
-sjtu-agent telegram-bot
-sjtu-agent feishu-bot
+telecom-agent wechat-bot
+telecom-agent telegram-bot
 ```
 
 ---
@@ -108,7 +109,7 @@ sjtu-agent feishu-bot
 
 2. 查看缓存文件是否已重新生成且时间正确：
    ```bash
-   cat ~/Library/Application\ Support/sjtu-agent/.ddl_cache.json | python3 -m json.tool
+   cat ~/Library/Application\ Support/telecom-agent/.ddl_cache.json | python3 -m json.tool
    ```
 
 3. 直接给 Bot 发消息测试功能。
@@ -122,4 +123,4 @@ sjtu-agent feishu-bot
 | 修改了代码但行为没变 | 进程未重启，内存中仍是旧模块 | 彻底 kill 并重新启动 |
 | `launchctl list` 看到状态 `-9` | 之前用 `kill -9` 强杀，launchd 仍持有旧 plist | 先 `launchctl unload` 再重新 `install-daemons` |
 | 删除了 `.ddl_cache.json` 但旧数据还在 | 进程在删除前已把旧数据读入内存 | 先停进程，再删缓存，最后重启 |
-| `pip install .` 后改代码不生效 | site-packages 中是旧副本，editable 链接未建立 | `pip uninstall sjtu-agent -y && pip install -e .` |
+| `pip install .` 后改代码不生效 | site-packages 中是旧副本，editable 链接未建立 | `pip uninstall telecom-agent -y && pip install -e .` |

@@ -4,7 +4,7 @@
 **作业截止（Moodle）**、**课表与成绩（SynapseS）**，并提供一个会调用这些能力的
 **LLM 对话助手**，以及 Telegram / 微信机器人。
 
-> 适用版本：`fork/telecom-agent` 分支，Phase 6。命令前缀统一为 `telecom-agent`。
+> 适用版本：`fork/telecom-agent` 分支（Phase 7 close-out）。命令前缀统一为 `telecom-agent`。
 
 ---
 
