@@ -1076,10 +1076,6 @@ def _campus_setup_status() -> dict:
 
 
 def tool_check_setup() -> dict:
-    env_user  = os.environ.get("JACCOUNT_USERNAME", "")
-    env_pass  = os.environ.get("JACCOUNT_PASSWORD", "")
-    mooc_user = os.environ.get("MOOC_USERNAME", "")
-    mooc_pass = os.environ.get("MOOC_PASSWORD", "")
     from telecom_agent.agent.chat_loop import load_agent_config
     agent_cfg = load_agent_config()
     canvas_auto_ready, canvas_auto_reason = _canvas_auto_setup_state()
@@ -1091,18 +1087,11 @@ def tool_check_setup() -> dict:
         except Exception:
             pass
 
-    def has_cookies(key: str) -> bool:
-        return bool(cfg.get(key))
-
     return {
         "agent": {
             "configured": bool(agent_cfg.get("api_key") and agent_cfg.get("model")),
             "base_url": agent_cfg.get("base_url") or None,
             "model": agent_cfg.get("model") or None,
-        },
-        "jaccount": {
-            "has_credentials": bool(env_user and env_pass),
-            "username": env_user or None,
         },
         "canvas": {
             "has_token": bool(cfg.get("canvas_token") and not cfg.get("canvas_token", "").startswith("YOUR_")),
@@ -1110,26 +1099,6 @@ def tool_check_setup() -> dict:
             "setup_tool": "setup_canvas",
             "can_auto_fetch": canvas_auto_ready,
             "auto_fetch_reason": canvas_auto_reason,
-        },
-        "aihaoke": {
-            "has_credentials": bool(env_user and env_pass),
-            "has_cookies": has_cookies("aihaoke_cookies"),
-        },
-        "phycai": {
-            "has_credentials": bool(env_user and env_pass),
-            "has_cookies": has_cookies("phycai_cookies"),
-        },
-        "icourse": {
-            "has_credentials": bool(mooc_user and mooc_pass),
-            "mooc_username": mooc_user or None,
-            "has_cookies": has_cookies("icourse_cookies"),
-        },
-        "shuiyuan": {
-            "has_api_key": bool(cfg.get("shuiyuan_user_api_key")),
-            "has_cookies": bool(cfg.get("shuiyuan_cookies")),
-        },
-        "course_community": {
-            "has_cookies": bool(cfg.get("course_sjtu_cookies")),
         },
         "campus": _campus_setup_status(),
         "config_file_exists": CONFIG_PATH.exists(),
@@ -1568,11 +1537,7 @@ def tool_manage_skill(action: str, name: str) -> dict:
 
 
 def tool_save_credentials(
-    jaccount_username: str = "",
-    jaccount_password: str = "",
     canvas_token: str = "",
-    mooc_username: str = "",
-    mooc_password: str = "",
     school_id: str = "",
     school_username: str = "",
     school_password: str = "",
@@ -1594,23 +1559,6 @@ def tool_save_credentials(
                 return
         env_lines.append(line)
 
-    if jaccount_username:
-        set_env("JACCOUNT_USERNAME", jaccount_username)
-        os.environ["JACCOUNT_USERNAME"] = jaccount_username
-        updated.append("jAccount 用户名")
-    if jaccount_password:
-        set_env("JACCOUNT_PASSWORD", jaccount_password)
-        os.environ["JACCOUNT_PASSWORD"] = jaccount_password
-        updated.append("jAccount 密码")
-    if mooc_username:
-        set_env("MOOC_USERNAME", mooc_username)
-        os.environ["MOOC_USERNAME"] = mooc_username
-        updated.append("MOOC 用户名")
-    if mooc_password:
-        set_env("MOOC_PASSWORD", mooc_password)
-        os.environ["MOOC_PASSWORD"] = mooc_password
-        updated.append("MOOC 密码")
-
     # Télécom fork: per-school SSO credentials (SCHOOL_<ID>_USERNAME/PASSWORD)
     # + mailbox (EMAIL_USERNAME/PASSWORD). school_id e.g. "telecom-paris".
     _school_prefix = "SCHOOL_" + school_id.upper().replace("-", "_") if school_id else ""
@@ -1631,8 +1579,7 @@ def tool_save_credentials(
         os.environ["EMAIL_PASSWORD"] = email_password
         updated.append("邮箱密码")
 
-    if any([jaccount_username, jaccount_password, mooc_username, mooc_password,
-            school_username, school_password, email_username, email_password]):
+    if any([school_username, school_password, email_username, email_password]):
         ENV_PATH.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
 
     cfg = {}
@@ -1643,9 +1590,6 @@ def tool_save_credentials(
             pass
 
     cfg.setdefault("canvas_base_url", "https://oc.sjtu.edu.cn")
-    cfg.setdefault("aihaoke_cookies", {})
-    cfg.setdefault("phycai_cookies", {})
-    cfg.setdefault("icourse_cookies", {})
 
     if canvas_token:
         cfg["canvas_token"] = canvas_token

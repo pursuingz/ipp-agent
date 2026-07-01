@@ -221,10 +221,6 @@ def _read_secret(prompt: str) -> str:
 
 def _cli_credential_updates(args: argparse.Namespace) -> dict[str, str]:
     return {
-        "jaccount_username": args.jaccount_username or "",
-        "jaccount_password": args.jaccount_password or "",
-        "mooc_username": args.mooc_username or "",
-        "mooc_password": args.mooc_password or "",
         "canvas_token": args.canvas_token or "",
     }
 
@@ -236,25 +232,6 @@ def _collect_credential_updates(args: argparse.Namespace, status: dict) -> dict[
 
     if args.skip_credential_prompts:
         return updates
-
-    if (not status["jaccount"]["has_credentials"] and not args.assume_yes and
-            _confirm("Save jAccount username and password now?", True, False)):
-        default_user = status["jaccount"].get("username") or ""
-        entered_user = input(f"jAccount username [{default_user}]: ").strip()
-        updates["jaccount_username"] = entered_user or default_user
-        updates["jaccount_password"] = _read_secret("jAccount password: ").strip()
-    elif status["jaccount"]["has_credentials"] and not args.assume_yes:
-        if _confirm("Update saved jAccount credentials?", False, False):
-            default_user = status["jaccount"].get("username") or ""
-            entered_user = input(f"jAccount username [{default_user}]: ").strip()
-            updates["jaccount_username"] = entered_user or default_user
-            new_password = _read_secret("jAccount password (leave blank to keep current): ").strip()
-            updates["jaccount_password"] = new_password
-
-    if (not status["icourse"]["has_credentials"] and not args.assume_yes and
-            _confirm("Save MOOC credentials for icourse now?", False, False)):
-        updates["mooc_username"] = input("MOOC username: ").strip()
-        updates["mooc_password"] = _read_secret("MOOC password: ").strip()
 
     if not status["canvas"]["has_token"] and not args.assume_yes:
         if _confirm("Save a Canvas API token now?", True, False):
@@ -286,44 +263,6 @@ def _maybe_create_skeleton_config() -> None:
         agent.tool_save_credentials()
 
 
-def _needs_cookie_import(status: dict) -> bool:
-    return (
-        not status.get("config_file_exists")
-        or not status["aihaoke"]["has_cookies"]
-        or not status["phycai"]["has_cookies"]
-        or not status["icourse"]["has_cookies"]
-    )
-
-
-def _import_browser_cookies() -> bool:
-    import importlib.util
-    _script = Path(__file__).resolve().parent.parent / "scripts" / "setup_config.py"
-    _spec = importlib.util.spec_from_file_location("setup_config", _script)
-    if _spec is None or _spec.loader is None:
-        raise RuntimeError("Cannot load setup_config.py from scripts/")
-    _mod = importlib.util.module_from_spec(_spec)
-    sys.modules["setup_config"] = _mod
-    _spec.loader.exec_module(_mod)
-    try:
-        _mod.main()
-        return True
-    except SystemExit as exc:
-        code = exc.code if isinstance(exc.code, int) else 1
-        if code == 0:
-            return True
-        raise RuntimeError("setup-config failed while importing browser cookies") from exc
-
-
-def _maybe_import_browser_cookies(args: argparse.Namespace, status: dict) -> bool:
-    if args.skip_cookie_import:
-        return False
-
-    default = _needs_cookie_import(status)
-    if not _confirm("Import platform cookies from local Chrome now?", default, args.assume_yes):
-        return False
-    return _import_browser_cookies()
-
-
 def _print_setup_status(status: dict) -> None:
     agent_status = status.get("agent", _agent_config_status())
     agent_detail = agent_status.get("model") or str(AGENT_CONFIG_PATH)
@@ -341,15 +280,12 @@ def _build_recommendations(status: dict) -> list[str]:
 
 
 def _ready_for_daemons(status: dict) -> bool:
+    import os
     has_runtime_inputs = any(
         [
-            status["jaccount"]["has_credentials"],
             status["canvas"]["has_token"],
-            status["aihaoke"]["has_cookies"],
-            status["phycai"]["has_cookies"],
-            status["icourse"]["has_cookies"],
-            status["shuiyuan"]["has_api_key"],
-            status["shuiyuan"]["has_cookies"],
+            bool(os.environ.get("SCHOOL_TELECOM_PARIS_USERNAME", "").strip()),
+            bool(os.environ.get("EMAIL_USERNAME", "").strip()),
         ]
     )
     return status["config_file_exists"] and has_runtime_inputs
@@ -439,7 +375,7 @@ def _maybe_install_background_services(args: argparse.Namespace, status: dict) -
 
 
 def _run_automatic_setup(args: argparse.Namespace) -> int:
-    print("SJTU Agent setup wizard")
+    print("Telecom Agent setup wizard")
     print("This command checks dependencies, prepares browser automation, reviews configuration, and can install macOS background services.")
     _print_runtime_summary()
 
@@ -451,7 +387,7 @@ def _run_automatic_setup(args: argparse.Namespace) -> int:
         print("\nSetup cannot continue until the required dependencies are available:")
         for item in fatal_errors:
             print("  -", item)
-        print("Try reinstalling the package with pip install -e . or pip install sjtu-agent.")
+        print("Try reinstalling the package with pip install -e . or pip install telecom-agent.")
         return 1
 
     _print_header("Playwright Chromium")
@@ -487,14 +423,6 @@ def _run_automatic_setup(args: argparse.Namespace) -> int:
     else:
         print("No manual credential changes were made.")
 
-    _print_header("Browser Cookie Import")
-    status = _doctor_status()
-    imported = _maybe_import_browser_cookies(args, status)
-    if imported:
-        print("Browser cookies were imported into config.json.")
-    else:
-        print("Cookie import was skipped.")
-
     _maybe_create_skeleton_config()
 
     _print_header("Configuration Doctor")
@@ -515,10 +443,10 @@ def _run_automatic_setup(args: argparse.Namespace) -> int:
 
     print("\nSetup wizard finished.")
     if status["agent"]["configured"]:
-        print("The main agent is ready. Start it with: sjtu-agent")
+        print("The main agent is ready. Start it with: telecom-agent")
     else:
-        print(f"The main agent is not ready yet. Add LLM settings in {AGENT_CONFIG_PATH} and then run: sjtu-agent")
-    print("You can rerun this command any time: sjtu-agent setup")
+        print(f"The main agent is not ready yet. Add LLM settings in {AGENT_CONFIG_PATH} and then run: telecom-agent")
+    print("You can rerun this command any time: telecom-agent setup")
     return 0
 
 
@@ -588,13 +516,11 @@ class SetupConversation:
         if step == "agent":
             self.say("在 LLM 这一步，我会先收集 base URL、API key 和模型名。这样后面你就可以直接进入真正的 agent 对话。")
         if step == "canvas":
-            self.say("在 Canvas 这一步，如果 Playwright 和 jAccount 已就绪，我会先直接自动尝试创建；如果失败，你仍然可以 open canvas 或直接粘贴 token。")
+            self.say("在 Canvas 这一步，如果条件就绪我会先直接自动尝试创建；如果失败，你仍然可以 open canvas 或直接粘贴 token。")
 
     def answer_question(self, raw: str, step: str, status: dict) -> str:
         text = raw.strip().lower()
         paths = describe_runtime_paths()
-        if "cookie" in text or "chrome" in text or "登录" in text:
-            return "我会从本机 Chrome 里读取你已经登录过的 AI 好课（aihaoke）、物理实验（phycai）、中国大学 MOOC（icourse）cookie，然后写进 config.json。你不用手工拷贝 cookie 值。"
         if "llm" in text or "模型" in text or "api key" in text or "base url" in text:
             return (
                 "我会先把驱动 Agent 的大模型接口写进 agent_config.json。"
@@ -619,12 +545,6 @@ class SetupConversation:
                 f"运行时文件保存在 {paths['data_dir']}。其中 config 在 {paths['config_path']}，"
                 f"环境变量在 {paths['env_path']}。"
             )
-        if step == "jaccount":
-            return "jAccount 账号密码主要用来自动刷新 AI 好课（aihaoke）、物理实验（phycai）和水源相关登录态。没有这一步，很多自动化能力会退化成手工配置。"
-        if step == "mooc":
-            return "MOOC 账号密码只影响 icourse/中国大学 MOOC 这一路。如果你暂时不用这个平台，可以先跳过。"
-        if step == "cookies":
-            return "cookie 导入会优先补齐 AI 好课（aihaoke）、物理实验（phycai）、中国大学 MOOC（icourse）的现有登录态。如果你还没在 Chrome 里登录这些站点，先登录再回来导入最省事。"
         if step == "launchd":
             return "这一步只是在 macOS 里登记后台服务，不会修改你的课程数据。以后你也可以随时重跑 setup 或 install-daemons 来更新它。"
         return "这一步的目标是把缺的配置补齐。你可以直接继续、跳过，或者输入 status 查看我当前检测到的缺口。"
@@ -846,82 +766,6 @@ class SetupConversation:
                 self.say("多半是邮箱地址或密码不对（地址要用完整邮箱，不是登录账号）。可重跑 setup 或手动改 .env 的 EMAIL_USERNAME / EMAIL_PASSWORD。")
         return True
 
-    def handle_jaccount(self, status: dict) -> bool:
-        self.say("我建议先补齐 jAccount 用户名和密码。这样我才能自动刷新 AI 好课（aihaoke）、物理实验（phycai）和水源相关登录态。")
-        self.say("请直接输入 jAccount 用户名（不是学号！是你登录 my.sjtu.edu.cn 时使用的英文用户名，通常是拼音或姓名缩写，例如 zhangsan），或者回复 skip。")
-        while True:
-            raw = self.prompt()
-            intent = self.handle_common(raw, "jaccount", status)
-            if intent == "handled":
-                continue
-            if intent == "quit":
-                return self.quit_setup()
-            if intent == "skip":
-                self.skipped_steps.add("jaccount")
-                self.say("好的，jAccount 这一步先不配。")
-                return True
-            if intent == "empty":
-                self.say("我还没有拿到用户名。请输入你登录 my.sjtu.edu.cn 时的英文用户名（通常是拼音，不是学号），或者说 skip。")
-                continue
-
-            username = raw
-            self.say("接下来请输入 jAccount 密码。我会隐藏输入；如果直接回车，我就视为这一步取消。")
-            password = _read_secret("Password: ").strip()
-            if not password:
-                self.skipped_steps.add("jaccount")
-                self.say("没有收到密码，我先不保存 jAccount。")
-                return True
-            result = _apply_credential_updates(
-                {
-                    "jaccount_username": username,
-                    "jaccount_password": password,
-                    "mooc_username": "",
-                    "mooc_password": "",
-                    "canvas_token": "",
-                }
-            )
-            saved = ", ".join(result.get("saved", [])) if result else ""
-            self.say(f"已保存：{saved or 'jAccount 信息'}。")
-            return True
-
-    def handle_mooc(self, status: dict) -> bool:
-        self.say("我还缺 icourse 对应的 MOOC 账号密码。如果你平时要查 icourse，这一步现在补上最省事；不用的话可以跳过。")
-        self.say("请直接输入 MOOC 用户名，或者回复 skip。")
-        while True:
-            raw = self.prompt()
-            intent = self.handle_common(raw, "mooc", status)
-            if intent == "handled":
-                continue
-            if intent == "quit":
-                return self.quit_setup()
-            if intent == "skip":
-                self.skipped_steps.add("mooc")
-                self.say("好的，MOOC 这一步先跳过。")
-                return True
-            if intent == "empty":
-                self.say("如果你现在不想配置，直接回复 skip 就行。")
-                continue
-
-            username = raw
-            self.say("接下来请输入 MOOC 密码。我会隐藏输入；留空表示取消这一步。")
-            password = _read_secret("Password: ").strip()
-            if not password:
-                self.skipped_steps.add("mooc")
-                self.say("没有收到密码，我先不保存 MOOC。")
-                return True
-            result = _apply_credential_updates(
-                {
-                    "jaccount_username": "",
-                    "jaccount_password": "",
-                    "mooc_username": username,
-                    "mooc_password": password,
-                    "canvas_token": "",
-                }
-            )
-            saved = ", ".join(result.get("saved", [])) if result else ""
-            self.say(f"已保存：{saved or 'MOOC 信息'}。")
-            return True
-
     def handle_canvas(self, status: dict) -> bool:
         import agent
 
@@ -971,15 +815,7 @@ class SetupConversation:
                     self.say("如果你还没准备好 token，可以回复 open canvas 或者 skip。")
                 continue
 
-            result = _apply_credential_updates(
-                {
-                    "jaccount_username": "",
-                    "jaccount_password": "",
-                    "mooc_username": "",
-                    "mooc_password": "",
-                    "canvas_token": raw,
-                }
-            )
+            result = _apply_credential_updates({"canvas_token": raw})
             verify = agent.tool_setup_canvas(open_browser=False)
             if verify.get("existing_token_valid") is False:
                 self.say("我已经保存这个 Canvas token，但接口校验没有通过。常见原因是复制不完整、token 失效，或者不是当前学校 Canvas 的 token。")
@@ -987,39 +823,6 @@ class SetupConversation:
                 saved = ", ".join(result.get("saved", [])) if result else "Canvas token"
                 self.say(f"已保存：{saved}。")
             return True
-
-    def handle_cookies(self, status: dict) -> bool:
-        missing = []
-        if not status["aihaoke"]["has_cookies"]:
-            missing.append("AI 好课")
-        if not status["phycai"]["has_cookies"]:
-            missing.append("物理实验")
-        if not status["icourse"]["has_cookies"]:
-            missing.append("中国大学 MOOC")
-        missing_text = ", ".join(missing) if missing else "课程平台"
-        self.say(f"我还缺这些站点的登录态：{missing_text}。如果你已经在 Chrome 里登录过，我现在可以自动导入。")
-        self.say("准备好了就回复继续；如果你想稍后自己登录 Chrome 再回来，回复 skip。")
-        while True:
-            raw = self.prompt()
-            intent = self.handle_common(raw, "cookies", status)
-            if intent == "handled":
-                continue
-            if intent == "quit":
-                return self.quit_setup()
-            if intent == "skip":
-                self.skipped_steps.add("cookies")
-                self.say("好的，cookie 导入这一步先跳过。")
-                return True
-            if intent in {"yes", "empty", "text"}:
-                try:
-                    _import_browser_cookies()
-                    self.say("cookie 已导入到 config.json。")
-                except RuntimeError as exc:
-                    self.say(f"cookie 导入失败：{exc}")
-                # 无论导入成功与否，都标记为已处理，避免因某个平台未登录 Chrome 而死循环
-                self.skipped_steps.add("cookies")
-                return True
-            self.say("这一步你可以回复继续或者 skip。")
 
     def handle_launchd(self, status: dict) -> bool:
         launchd_info = _launchd_state(self.args)
@@ -1170,14 +973,9 @@ def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.Argume
         help="do not try to install Playwright Chromium automatically",
     )
     parser.add_argument(
-        "--skip-cookie-import",
-        action="store_true",
-        help="skip importing cookies from local Chrome",
-    )
-    parser.add_argument(
         "--skip-credential-prompts",
         action="store_true",
-        help="do not ask for jAccount, MOOC, or Canvas inputs",
+        help="do not ask for Canvas inputs",
     )
     parser.add_argument(
         "--skip-launchd",
@@ -1223,10 +1021,6 @@ def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.Argume
         default=10,
         help="launchd throttle interval for telegram bot restarts, default 10",
     )
-    parser.add_argument("--jaccount-username", default="", help="jAccount username to save")
-    parser.add_argument("--jaccount-password", default="", help="jAccount password to save")
-    parser.add_argument("--mooc-username", default="", help="MOOC username to save")
-    parser.add_argument("--mooc-password", default="", help="MOOC password to save")
     parser.add_argument("--canvas-token", default="", help="Canvas API token to save")
     parser.add_argument("--llm-base-url", default="", help="LLM API base URL to save")
     parser.add_argument("--llm-api-key", default="", help="LLM API key to save")
