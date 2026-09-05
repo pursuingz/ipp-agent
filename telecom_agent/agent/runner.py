@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import re
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 from openai import OpenAI
@@ -34,6 +36,52 @@ def _get_run_tool():
     """Lazy import run_tool，避免循环依赖。"""
     from telecom_agent.agent.tools import run_tool
     return run_tool
+
+
+_TOOLS_WITHOUT_SPINNER = {"check_setup", "execute_python"}
+
+
+def _can_prompt_for_python_confirmation() -> bool:
+    if os.environ.get("telecom_agent_INTERACTIVE_CHAT", "").strip() != "1":
+        return False
+    stdin = getattr(sys, "stdin", None)
+    stdout = getattr(sys, "stdout", None)
+    if stdin is None or stdout is None:
+        return False
+    return bool(
+        getattr(stdin, "isatty", lambda: False)()
+        and getattr(stdout, "isatty", lambda: False)()
+    )
+
+
+def _confirm_python_execution(args: dict) -> bool:
+    if not _can_prompt_for_python_confirmation():
+        return False
+    code = str(args.get("code", ""))
+    if any(
+        char not in {"\n", "\r", "\t"}
+        and unicodedata.category(char).startswith("C")
+        for char in code
+    ):
+        print("\n[security] Python execution was blocked: code contains terminal control characters.")
+        return False
+    print("\n[security] The agent requested arbitrary Python execution:")
+    print("----- code -----")
+    print(code)
+    print("--- end code ---")
+    try:
+        answer = input("Execute this exact code? [y/N]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return answer in {"y", "yes"}
+
+
+def _run_tool_call(name: str, args: dict, spinner: "Spinner") -> str:
+    if name != "execute_python":
+        return _get_run_tool()(name, args)
+    spinner.stop()
+    approved = _confirm_python_execution(args)
+    return _get_run_tool()(name, args, allow_dangerous=approved)
 
 
 def _ansi_supported() -> bool:
@@ -338,10 +386,10 @@ def _run_one_turn_openai(client: OpenAI, model: str, messages: list) -> None:
         for tc in tool_calls_payload:
             fn_name = tc["function"]["name"]
             fn_args = json.loads(tc["function"]["arguments"] or "{}")
-            if fn_name not in ("check_setup",):
+            if fn_name not in _TOOLS_WITHOUT_SPINNER:
                 spinner.start(_TOOL_LABELS.get(fn_name, fn_name) + "…")
-            result = _get_run_tool()(fn_name, fn_args)
-            if fn_name not in ("check_setup",):
+            result = _run_tool_call(fn_name, fn_args, spinner)
+            if fn_name not in _TOOLS_WITHOUT_SPINNER:
                 spinner.stop()
             messages.append({"role": "tool", "tool_call_id": tc["id"], "content": result})
 
@@ -568,10 +616,10 @@ def _run_one_turn_anthropic(client: Anthropic, model: str, messages: list) -> No
                 continue
             fn_name = b["name"]
             fn_args = b["input"] if isinstance(b["input"], dict) else {}
-            if fn_name not in ("check_setup",):
+            if fn_name not in _TOOLS_WITHOUT_SPINNER:
                 spinner.start(_TOOL_LABELS.get(fn_name, fn_name) + "…")
-            result = _get_run_tool()(fn_name, fn_args)
-            if fn_name not in ("check_setup",):
+            result = _run_tool_call(fn_name, fn_args, spinner)
+            if fn_name not in _TOOLS_WITHOUT_SPINNER:
                 spinner.stop()
             tool_results.append({"type": "tool_result", "tool_use_id": b["id"], "content": result})
         messages.append({"role": "user", "content": tool_results})

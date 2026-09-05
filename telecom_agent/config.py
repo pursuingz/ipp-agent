@@ -112,16 +112,14 @@ class ConfigStore:
             return self._data.get(key, default)
 
     def update(self, updates: dict) -> None:
-        """将 updates 深合并写回 config.json 并刷新缓存。"""
+        """将顶层 updates 原子写回 config.json，成功后刷新缓存。"""
         config_path = _paths.CONFIG_PATH
         with self._rlock:
+            self.reload_if_changed()
             self._ensure_loaded()
-            self._data.update(updates)
-            config_path.parent.mkdir(parents=True, exist_ok=True)
-            config_path.write_text(
-                json.dumps(self._data, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+            merged = {**self._data, **updates}
+            _paths.atomic_write_json(config_path, merged)
+            self._data = merged
             self._mtime = config_path.stat().st_mtime
 
     def invalidate(self) -> None:

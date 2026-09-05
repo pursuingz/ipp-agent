@@ -53,7 +53,7 @@ def _prefetch_ddls_background() -> None:
 def _check_for_updates() -> None:
     """
     在后台线程中检查 git 远程是否有新提交。
-    若检测到更新，启动完成后打印一行提示，引导用户运行 sjtu-agent update。
+    若检测到更新，启动完成后打印一行提示，引导用户运行 telecom-agent update。
     非 git 仓库 / 无网络时静默失败，不影响任何功能。
     """
     import shutil as _shutil
@@ -184,7 +184,7 @@ def _test_llm_connection_simple(base_url: str, api_key: str, model: str) -> tupl
 
 
 def setup_agent_config() -> dict:
-    print("\n=== SJTU DDL Agent 首次配置 ===")
+    print("\n=== Telecom Agent 首次配置 ===")
     print("请填写用于驱动 Agent 的大模型 API 信息")
     print("推荐选项：")
     print("  1) OpenAI 官方：https://api.openai.com/v1")
@@ -236,7 +236,7 @@ def setup_agent_config() -> dict:
                 model = "deepseek-v4-flash"
         except SystemExit:
             print("\n已跳过 API 配置。部分依赖 LLM 的功能将不可用。")
-            print("你可以后续运行 sjtu-agent setup 补充配置，或使用 /model 命令修改。\n")
+            print("你可以后续运行 telecom-agent setup 补充配置，或使用 /model 命令修改。\n")
             return {"base_url": "", "api_key": "", "model": "deepseek-v4-flash"}
 
     while True:
@@ -261,7 +261,7 @@ def setup_agent_config() -> dict:
                 model = "deepseek-v4-flash"
         except SystemExit:
             print("\n已跳过 API 配置。部分依赖 LLM 的功能将不可用。")
-            print("你可以后续运行 sjtu-agent setup 补充配置，或使用 /model 命令修改。\n")
+            print("你可以后续运行 telecom-agent setup 补充配置，或使用 /model 命令修改。\n")
             # 返回一个"空"配置，让 chat_loop 仍可启动（工具调用不受影响）
             return {"base_url": "", "api_key": "", "model": "deepseek-v4-flash"}
 
@@ -352,7 +352,7 @@ def chat_loop(client, model: str):
     _update_thread.join(timeout=2)
     if _UPDATE_AVAILABLE.get("behind"):
         behind = _UPDATE_AVAILABLE["behind"]
-        print(f"💡 有 {behind} 个新提交可用，运行 sjtu-agent update 即可一键更新。\n")
+        print(f"💡 有 {behind} 个新提交可用，运行 telecom-agent update 即可一键更新。\n")
 
     while True:
         try:

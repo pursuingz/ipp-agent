@@ -1,4 +1,4 @@
-"""SJTU Agent package metadata and shared utilities."""
+"""Telecom Agent package metadata and shared utilities."""
 
 __all__ = ["__version__"]
 

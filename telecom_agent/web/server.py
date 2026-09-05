@@ -2,9 +2,9 @@
 telecom_agent/web/server.py — 本地 Web 配置界面 HTTP Server
 
 使用方式：
-    sjtu-agent web                # 启动后自动打开浏览器
-    sjtu-agent web --port 8080    # 自定义端口
-    sjtu-agent web --no-browser   # 不自动打开浏览器
+    telecom-agent web                # 启动后自动打开浏览器
+    telecom-agent web --port 8080    # 自定义端口
+    telecom-agent web --no-browser   # 不自动打开浏览器
 """
 
 from __future__ import annotations
@@ -20,19 +20,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from telecom_agent.paths import ENV_PATH, CONFIG_PATH, AGENT_CONFIG_PATH
+from telecom_agent.config import ConfigStore
+from telecom_agent.paths import (
+    ENV_PATH, CONFIG_PATH, AGENT_CONFIG_PATH, atomic_write_json, read_json_safe,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # ── 预设 API 提供商 ──────────────────────────────────────────────────────────
 
 PRESETS = {
-    "zhiyuan": {
-        "label": "致远一号（交大官方）",
-        "base_url": "https://models.sjtu.edu.cn/api/v1",
-        "model": "deepseek-chat",
-        "env_key": "ZHIYUAN_API_KEY",
-    },
     "deepseek": {
         "label": "DeepSeek 官方",
         "base_url": "https://api.deepseek.com",
@@ -105,35 +102,66 @@ def _write_env(updates: dict[str, str]) -> None:
 
 
 def _read_config() -> dict:
-    """读取 config.json，失败返回空字典。"""
-    if not CONFIG_PATH.exists():
-        return {}
-    try:
-        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
+    """读取共享配置缓存，并检查外部更新。"""
+    store = ConfigStore()
+    store.reload_if_changed()
+    return store.raw()
 
 
 def _write_config(updates: dict) -> None:
-    """将 updates 深合并写回 config.json。"""
-    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    cfg = _read_config()
-    cfg.update(updates)
-    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    """原子更新共享配置及其缓存。"""
+    ConfigStore().update(updates)
 
 
 def _read_agent_config() -> dict:
-    if not AGENT_CONFIG_PATH.exists():
-        return {}
-    try:
-        return json.loads(AGENT_CONFIG_PATH.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
+    data = read_json_safe(AGENT_CONFIG_PATH)
+    return data if isinstance(data, dict) else {}
 
 
 def _write_agent_config(data: dict) -> None:
-    AGENT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    AGENT_CONFIG_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_json(AGENT_CONFIG_PATH, data)
+
+
+def _resolve_llm_config(agent_cfg: dict, env: dict) -> dict:
+    """Resolve the same provider, credentials and defaults for every Web consumer."""
+    provider = str(agent_cfg.get("provider", "") or "").strip().lower()
+    if provider not in PRESETS:
+        base_url = str(agent_cfg.get("base_url", "") or "").strip().rstrip("/")
+        official_provider = next(
+            (name for name in ("deepseek", "anthropic", "openai")
+             if base_url == PRESETS[name]["base_url"].rstrip("/")),
+            "",
+        )
+        # Older setup files did not persist provider, only endpoint and model.
+        if official_provider:
+            provider = official_provider
+        elif agent_cfg.get("api_key") or base_url:
+            provider = "custom"
+        elif str(agent_cfg.get("model", "")).startswith("claude"):
+            provider = "anthropic"
+        else:
+            provider = next(
+                (name for name in ("deepseek", "anthropic", "openai")
+                 if env.get(PRESETS[name]["env_key"])),
+                "custom",
+            )
+
+    preset = PRESETS[provider]
+    prefix = provider.upper()
+    use_env = provider != "custom"
+    return {
+        "provider": provider,
+        "api_key": agent_cfg.get("api_key") or (
+            env.get(preset["env_key"], "") if use_env else ""
+        ),
+        "base_url": agent_cfg.get("base_url") or (
+            env.get(f"{prefix}_BASE_URL", "") if use_env else ""
+        ) or preset["base_url"],
+        "model": agent_cfg.get("model") or (
+            env.get(f"{prefix}_MODEL", "") if use_env else ""
+        ) or preset["model"],
+        "user_agent": agent_cfg.get("user_agent") or "claude-cli/1.0.57",
+    }
 
 
 # ── 脱敏显示 ─────────────────────────────────────────────────────────────────
@@ -156,27 +184,29 @@ def _get_status() -> dict:
     agent_cfg = _read_agent_config()
 
     # 判断 LLM API 是否配置
-    has_zhiyuan = bool(env.get("ZHIYUAN_API_KEY"))
-    has_deepseek = bool(env.get("DEEPSEEK_API_KEY"))
-    has_openai = bool(env.get("OPENAI_API_KEY") or agent_cfg.get("api_key"))
-    has_anthropic = bool(env.get("ANTHROPIC_API_KEY"))
-    has_api = has_zhiyuan or has_deepseek or has_openai or has_anthropic
+    saved_provider = str(agent_cfg.get("provider", "") or "").strip().lower()
+    has_saved_key = bool(agent_cfg.get("api_key"))
+    has_deepseek = bool(
+        env.get("DEEPSEEK_API_KEY") or (saved_provider == "deepseek" and has_saved_key)
+    )
+    has_openai = bool(
+        env.get("OPENAI_API_KEY")
+        or (saved_provider in {"openai", "custom", ""} and has_saved_key)
+    )
+    has_anthropic = bool(
+        env.get("ANTHROPIC_API_KEY") or (saved_provider == "anthropic" and has_saved_key)
+    )
+    llm = _resolve_llm_config(agent_cfg, env)
+    has_api = bool(llm["api_key"] and llm["model"])
 
-    # Canvas
-    has_canvas = bool(cfg.get("canvas_token") and not cfg.get("canvas_token", "").startswith("YOUR_"))
-
-    # jAccount
-    has_jaccount = bool(env.get("JACCOUNT_USERNAME") and env.get("JACCOUNT_PASSWORD"))
+    has_campus = bool(
+        env.get("SCHOOL_TELECOM_PARIS_USERNAME")
+        and env.get("SCHOOL_TELECOM_PARIS_PASSWORD")
+    )
+    has_email = bool(env.get("EMAIL_USERNAME") and env.get("EMAIL_PASSWORD"))
 
     # Telegram
     has_telegram = bool(cfg.get("telegram_token"))
-
-    # aihaoke / phycai cookies
-    has_aihaoke = bool(cfg.get("aihaoke_cookies", {}).get("haoke-token"))
-    has_phycai = bool(cfg.get("phycai_cookies"))
-
-    # MOOC
-    has_mooc = bool(env.get("MOOC_USERNAME") and env.get("MOOC_PASSWORD"))
 
     # WeChat (ilink) — token is auto-saved after QR scan
     has_wechat = bool(cfg.get("wechat_bot_token"))
@@ -187,14 +217,10 @@ def _get_status() -> dict:
 
     return {
         "api": has_api,
-        "canvas": has_canvas,
-        "jaccount": has_jaccount,
+        "campus": has_campus,
+        "email": has_email,
         "telegram": has_telegram,
-        "aihaoke": has_aihaoke,
-        "phycai": has_phycai,
-        "mooc": has_mooc,
         "wechat": has_wechat,
-        "zhiyuan": has_zhiyuan,
         "deepseek": has_deepseek,
         "openai": has_openai,
         "anthropic": has_anthropic,
@@ -209,57 +235,19 @@ def _get_config_values() -> dict:
     cfg = _read_config()
     agent_cfg = _read_agent_config()
 
-    # agent_config.json 是用户在 Web UI 中显式保存的配置，应优先回显。
-    saved_provider = str(agent_cfg.get("provider", "") or "").strip().lower()
-    provider = saved_provider if saved_provider in PRESETS else ""
-    if not provider and agent_cfg.get("api_key"):
-        provider = "custom"
-    elif not provider and env.get("ZHIYUAN_API_KEY"):
-        provider = "zhiyuan"
-    elif not provider and env.get("DEEPSEEK_API_KEY"):
-        provider = "deepseek"
-    elif not provider and env.get("ANTHROPIC_API_KEY"):
-        provider = "anthropic"
-    elif not provider and env.get("OPENAI_API_KEY"):
-        provider = "openai"
-    elif not provider:
-        provider = "custom"
-
-    # 从 agent_config.json 读 base_url / model
-    base_url = agent_cfg.get("base_url", "")
-    model = agent_cfg.get("model", "")
-
-    # 如果 agent_config 没有，根据 provider 给默认值
-    if not base_url and provider in PRESETS:
-        base_url = PRESETS[provider]["base_url"]
-    if not model and provider in PRESETS:
-        model = PRESETS[provider]["model"]
-
-    # API key（脱敏）
-    raw_key = agent_cfg.get("api_key", "")
-    if not raw_key:
-        if provider == "zhiyuan":
-            raw_key = env.get("ZHIYUAN_API_KEY", "")
-        elif provider == "deepseek":
-            raw_key = env.get("DEEPSEEK_API_KEY", "")
-        elif provider == "anthropic":
-            raw_key = env.get("ANTHROPIC_API_KEY", "")
-        elif provider == "openai":
-            raw_key = env.get("OPENAI_API_KEY", "")
+    llm = _resolve_llm_config(agent_cfg, env)
+    raw_key = llm["api_key"]
 
     return {
-        "provider": provider,
+        "provider": llm["provider"],
         "api_key_masked": _mask(raw_key),
         "api_key_set": bool(raw_key),
-        "base_url": base_url,
-        "model": model,
-        "jaccount_username": env.get("JACCOUNT_USERNAME", ""),
-        "jaccount_password_set": bool(env.get("JACCOUNT_PASSWORD")),
-        "canvas_token_masked": _mask(cfg.get("canvas_token", "")),
-        "canvas_token_set": bool(cfg.get("canvas_token") and not cfg.get("canvas_token", "").startswith("YOUR_")),
-        "canvas_base_url": cfg.get("canvas_base_url", "https://oc.sjtu.edu.cn"),
-        "mooc_username": env.get("MOOC_USERNAME", ""),
-        "mooc_password_set": bool(env.get("MOOC_PASSWORD")),
+        "base_url": llm["base_url"],
+        "model": llm["model"],
+        "school_username": env.get("SCHOOL_TELECOM_PARIS_USERNAME", ""),
+        "school_password_set": bool(env.get("SCHOOL_TELECOM_PARIS_PASSWORD")),
+        "email_username": env.get("EMAIL_USERNAME", ""),
+        "email_password_set": bool(env.get("EMAIL_PASSWORD")),
         "telegram_token_masked": _mask(cfg.get("telegram_token", "")),
         "telegram_token_set": bool(cfg.get("telegram_token")),
         "telegram_allowed_ids": cfg.get("telegram_allowed_ids", []),
@@ -281,48 +269,19 @@ def _get_chat_client():
     - claude 模型 → Anthropic SDK（带 claude-cli UA，兼容中转代理）
     - 其他模型   → OpenAI SDK
     """
-    agent_cfg = _read_agent_config()
-    env = _read_env()
-    provider = str(agent_cfg.get("provider", "") or "").strip().lower()
-    base_url = agent_cfg.get("base_url") or None
-    model = agent_cfg.get("model", "deepseek-chat")
-    ua = agent_cfg.get("user_agent", "claude-cli/1.0.57")
-    api_key = agent_cfg.get("api_key", "")
+    llm = _resolve_llm_config(_read_agent_config(), _read_env())
+    base_url = llm["base_url"] or None
+    model = llm["model"]
+    api_key = llm["api_key"]
+    if not api_key or not model:
+        raise ValueError("请先配置当前提供商的 API Key 和模型。")
 
-    if model.startswith("claude"):
-        api_key = api_key or env.get("ANTHROPIC_API_KEY", "")
+    if llm["provider"] == "anthropic" or model.startswith("claude"):
         from anthropic import Anthropic
         client = Anthropic(
             api_key=api_key,
             base_url=base_url,
-            default_headers={"user-agent": ua},
-            timeout=120.0,
-        )
-        return client, model, "anthropic"
-
-    if not api_key:
-        if provider == "zhiyuan":
-            api_key = env.get("ZHIYUAN_API_KEY", "")
-        elif provider == "deepseek":
-            api_key = env.get("DEEPSEEK_API_KEY", "")
-        elif provider == "openai":
-            api_key = env.get("OPENAI_API_KEY", "")
-        elif provider == "custom":
-            api_key = ""
-        else:
-            api_key = (
-                env.get("ZHIYUAN_API_KEY")
-                or env.get("DEEPSEEK_API_KEY")
-                or env.get("OPENAI_API_KEY")
-                or ""
-            )
-
-    if model.startswith("claude"):
-        from anthropic import Anthropic
-        client = Anthropic(
-            api_key=api_key,
-            base_url=base_url,
-            default_headers={"user-agent": ua},
+            default_headers={"user-agent": llm["user_agent"]},
             timeout=120.0,
         )
         return client, model, "anthropic"
@@ -820,19 +779,34 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": str(exc)}, 500)
 
     def _save_api(self, body: dict) -> None:
-        provider = body.get("provider", "custom")
+        provider = str(body.get("provider", "custom")).strip().lower()
+        if provider not in PRESETS:
+            provider = "custom"
         api_key = body.get("api_key", "").strip()
         base_url = body.get("base_url", "").strip()
         model = body.get("model", "").strip()
+
+        env = _read_env()
+        agent_cfg = _read_agent_config()
+        previous = _resolve_llm_config(agent_cfg, env)
+        if provider != previous["provider"]:
+            # A provider switch must not reuse the previous service's secrets.
+            agent_cfg.update(api_key="", base_url="", model="")
+        agent_cfg["provider"] = provider
+        for key, value in (("api_key", api_key), ("base_url", base_url), ("model", model)):
+            if value:
+                agent_cfg[key] = value
+        resolved = _resolve_llm_config(agent_cfg, env)
+        for key in ("api_key", "base_url", "model"):
+            agent_cfg[key] = resolved[key]
+        _write_agent_config(agent_cfg)
 
         # 写 .env
         env_updates: dict[str, str] = {}
         if api_key:
             preset = PRESETS.get(provider, PRESETS["custom"])
             env_key = preset["env_key"]
-            if provider == "zhiyuan":
-                env_updates["ZHIYUAN_API_KEY"] = api_key
-            elif provider == "deepseek":
+            if provider == "deepseek":
                 env_updates["DEEPSEEK_API_KEY"] = api_key
             elif provider == "anthropic":
                 env_updates["ANTHROPIC_API_KEY"] = api_key
@@ -841,41 +815,19 @@ class _Handler(BaseHTTPRequestHandler):
         if env_updates:
             _write_env(env_updates)
 
-        # 写 agent_config.json
-        agent_cfg = _read_agent_config()
-        agent_cfg["provider"] = provider if provider in PRESETS else "custom"
-        if base_url:
-            agent_cfg["base_url"] = base_url
-        if model:
-            agent_cfg["model"] = model
-        if api_key and provider in ("custom", "openai", "anthropic"):
-            agent_cfg["api_key"] = api_key
-        elif provider == "zhiyuan":
-            agent_cfg.pop("api_key", None)
-        _write_agent_config(agent_cfg)
-
     def _save_credentials(self, body: dict) -> None:
         env_updates: dict[str, str] = {}
-        cfg_updates: dict = {}
-
-        if body.get("jaccount_username"):
-            env_updates["JACCOUNT_USERNAME"] = body["jaccount_username"].strip()
-        if body.get("jaccount_password"):
-            env_updates["JACCOUNT_PASSWORD"] = body["jaccount_password"].strip()
-        if body.get("mooc_username"):
-            env_updates["MOOC_USERNAME"] = body["mooc_username"].strip()
-        if body.get("mooc_password"):
-            env_updates["MOOC_PASSWORD"] = body["mooc_password"].strip()
-
-        if body.get("canvas_token"):
-            cfg_updates["canvas_token"] = body["canvas_token"].strip()
-        if body.get("canvas_base_url"):
-            cfg_updates["canvas_base_url"] = body["canvas_base_url"].strip()
+        if body.get("school_username"):
+            env_updates["SCHOOL_TELECOM_PARIS_USERNAME"] = body["school_username"].strip()
+        if body.get("school_password"):
+            env_updates["SCHOOL_TELECOM_PARIS_PASSWORD"] = body["school_password"].strip()
+        if body.get("email_username"):
+            env_updates["EMAIL_USERNAME"] = body["email_username"].strip()
+        if body.get("email_password"):
+            env_updates["EMAIL_PASSWORD"] = body["email_password"].strip()
 
         if env_updates:
             _write_env(env_updates)
-        if cfg_updates:
-            _write_config(cfg_updates)
 
     def _save_telegram(self, body: dict) -> None:
         cfg_updates: dict = {}
@@ -965,7 +917,7 @@ class _Handler(BaseHTTPRequestHandler):
 def start(port: int = 7860, open_browser: bool = True) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
     url = f"http://127.0.0.1:{port}"
-    print(f"\n🌐  SJTU Agent 配置界面已启动：{url}")
+    print(f"\n🌐  Telecom Agent 配置界面已启动：{url}")
     print("     按 Ctrl+C 关闭\n")
 
     if open_browser:

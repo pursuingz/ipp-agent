@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from telecom_agent.campus.moodle import MoodleAuthError, MoodleWSError
+from telecom_agent.campus.moodle import DEFAULT_PAST_WINDOW, MoodleAuthError, MoodleWSError
 from telecom_agent.campus.schools import School
 
 PARIS_TZ = ZoneInfo("Europe/Paris")
@@ -76,7 +76,9 @@ def test_union_and_sort(monkeypatch):
     def fake_load_session(school_id):
         return canned_sessions[school_id]
 
-    def fake_moodle_ddls(school, session, *, include_past=False):
+    def fake_moodle_ddls(
+        school, session, *, include_past=False, past_window=DEFAULT_PAST_WINDOW
+    ):
         return list(canned_ddls[school.id])
 
     monkeypatch.setattr("telecom_agent.campus.ddl.load_session", fake_load_session)
@@ -118,7 +120,9 @@ def test_auth_error_skips_school(monkeypatch, capsys):
     def fake_load_session(school_id):
         return canned_sessions[school_id]
 
-    def fake_moodle_ddls(school, session, *, include_past=False):
+    def fake_moodle_ddls(
+        school, session, *, include_past=False, past_window=DEFAULT_PAST_WINDOW
+    ):
         if school.id == "school-auth-err":
             raise MoodleAuthError("no Moodle WS token for school 'school-auth-err'")
         return list(b_items)
@@ -151,7 +155,9 @@ def test_ws_error_skips_school(monkeypatch, capsys):
     def fake_load_session(school_id):
         return {"ws_token": "tok"}
 
-    def fake_moodle_ddls(school, session, *, include_past=False):
+    def fake_moodle_ddls(
+        school, session, *, include_past=False, past_window=DEFAULT_PAST_WINDOW
+    ):
         if school.id == "school-ws-err":
             raise MoodleWSError("server_error: something went wrong")
         return [_ddl(school.id, "item", 15)]
@@ -182,7 +188,9 @@ def test_include_past_threaded_through(monkeypatch):
     def fake_load_session(school_id):
         return {"ws_token": "tok"}
 
-    def fake_moodle_ddls(school_obj, session, *, include_past=False):
+    def fake_moodle_ddls(
+        school_obj, session, *, include_past=False, past_window=DEFAULT_PAST_WINDOW
+    ):
         received_include_past.append(include_past)
         return []
 
@@ -199,15 +207,17 @@ def test_include_past_threaded_through(monkeypatch):
 
 
 def test_include_past_false_by_default(monkeypatch):
-    """include_past defaults to False; verify moodle_ddls receives False."""
+    """Default filtering options are forwarded unchanged to moodle_ddls."""
     school = _school("school-y")
-    received: list[bool] = []
+    received: list[tuple[bool, datetime.timedelta]] = []
 
     def fake_load_session(school_id):
         return {"ws_token": "tok"}
 
-    def fake_moodle_ddls(school_obj, session, *, include_past=False):
-        received.append(include_past)
+    def fake_moodle_ddls(
+        school_obj, session, *, include_past=False, past_window=DEFAULT_PAST_WINDOW
+    ):
+        received.append((include_past, past_window))
         return []
 
     monkeypatch.setattr("telecom_agent.campus.ddl.load_session", fake_load_session)
@@ -217,7 +227,32 @@ def test_include_past_false_by_default(monkeypatch):
 
     collect_ddls(schools=[school])
 
-    assert received == [False]
+    assert received == [(False, DEFAULT_PAST_WINDOW)]
+
+
+def test_past_window_threaded_through(monkeypatch):
+    """A custom past_window must be forwarded unchanged to moodle_ddls."""
+    school = _school("school-window")
+    custom_window = datetime.timedelta(days=3)
+    received: list[datetime.timedelta] = []
+
+    def fake_load_session(school_id):
+        return {"ws_token": "tok"}
+
+    def fake_moodle_ddls(
+        school_obj, session, *, include_past=False, past_window=DEFAULT_PAST_WINDOW
+    ):
+        received.append(past_window)
+        return []
+
+    monkeypatch.setattr("telecom_agent.campus.ddl.load_session", fake_load_session)
+    monkeypatch.setattr("telecom_agent.campus.ddl.moodle_ddls", fake_moodle_ddls)
+
+    from telecom_agent.campus.ddl import collect_ddls
+
+    collect_ddls(schools=[school], past_window=custom_window)
+
+    assert received == [custom_window]
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +267,9 @@ def test_empty_schools_list(monkeypatch):
         call_log.append(school_id)
         return {}
 
-    def fake_moodle_ddls(school, session, *, include_past=False):
+    def fake_moodle_ddls(
+        school, session, *, include_past=False, past_window=DEFAULT_PAST_WINDOW
+    ):
         call_log.append(school.id)
         return []
 
@@ -264,7 +301,9 @@ def test_none_uses_config_accessor(monkeypatch):
     def fake_load_session(school_id):
         return {"ws_token": "tok"}
 
-    def fake_moodle_ddls(school_obj, session, *, include_past=False):
+    def fake_moodle_ddls(
+        school_obj, session, *, include_past=False, past_window=DEFAULT_PAST_WINDOW
+    ):
         return [_ddl(school_obj.id, "item", 10)]
 
     monkeypatch.setattr("telecom_agent.campus.ddl.load_session", fake_load_session)

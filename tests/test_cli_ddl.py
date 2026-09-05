@@ -81,6 +81,19 @@ def test_parser_ddl_args():
     assert args.func is cli._cmd_ddl
 
 
+def test_parser_ddl_help_describes_default_window(capsys):
+    parser = cli.build_parser()
+
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args(["ddl", "--help"])
+
+    assert exc_info.value.code == 0
+    help_text = capsys.readouterr().out.lower()
+    assert "include all past assignments" in help_text
+    assert "upcoming assignments" in help_text
+    assert "last 15 days" in help_text
+
+
 # ---------------------------------------------------------------------------
 # Case 1: non-empty items — report content
 # ---------------------------------------------------------------------------
@@ -136,7 +149,7 @@ def test_cmd_ddl_empty_items(monkeypatch, capsys):
 
     assert rc == 0
     out = capsys.readouterr().out
-    assert "No" in out  # some "No deadlines / assignments" message
+    assert out.strip() == "No upcoming or recently overdue Moodle assignments found."
 
 
 def test_cmd_ddl_empty_items_with_all_flag(monkeypatch, capsys):

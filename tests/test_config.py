@@ -119,6 +119,19 @@ def test_singleton_same_instance():
     assert a is b
 
 
+def test_update_failure_preserves_disk_and_cached_values(tmp_config):
+    from telecom_agent.config import ConfigStore
+
+    path, _, write = tmp_config
+    write({"language": "fr"})
+    store = ConfigStore()
+    assert store.language == "fr"
+    with pytest.raises(TypeError):
+        store.update({"language": "en", "invalid": object()})
+    assert store.raw() == {"language": "fr"}
+    assert json.loads(path.read_text(encoding="utf-8")) == {"language": "fr"}
+
+
 # ---------------------------------------------------------------------------
 # 损坏文件 / 缺失文件降级
 # ---------------------------------------------------------------------------

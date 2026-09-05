@@ -4,7 +4,7 @@
 **作业截止（Moodle）**、**课表与成绩（SynapseS）**，并提供一个会调用这些能力的
 **LLM 对话助手**，以及 Telegram / 微信机器人。
 
-> 适用版本：`fork/telecom-agent` 分支（Phase 7 close-out）。命令前缀统一为 `telecom-agent`。
+> 适用版本：`fork/telecom-agent` 分支（稳定化补漏，2026-09-05）。命令前缀统一为 `telecom-agent`。
 
 ---
 
@@ -58,9 +58,9 @@ pip install playwright && python -m playwright install chromium
 配置文件 `config.json` 与 `.env` 都放在**运行时数据目录**（`telecom-agent doctor`
 会打印具体路径；首次运行也会自动从项目根目录迁移）。
 
-> **注意**：`telecom-agent setup` 向导目前**只配置 LLM**（并可选安装 Playwright
-> 浏览器）——它**不再**配置学校或凭据。学校注册表（§3.2）与每校凭据（§3.3）
-> 需手动编辑 `config.json` / `.env`。
+> `telecom-agent setup` 按 **LLM → Télécom Paris 学校账号 → Playwright** 检查配置，
+> 已完成的步骤会跳过。学校账号步骤还可填写邮箱；邮箱是可选项，留空不会阻止
+> 校园查询配置完成。学校注册表（§3.2）仍在 `config.json` 中管理。
 
 ### 3.1 LLM 后端（对话助手必需）
 本工具**不自带** LLM，需你自己的 key。最简单的方式是跑 `telecom-agent setup`，
@@ -107,6 +107,34 @@ SCHOOL_TELECOM_PARIS_PASSWORD=你的密码
 ```
 > 凭据只存在本地 `.env`，不上传、不进日志、不进代码。
 
+首次配置可直接运行 `telecom-agent setup`，学校密码在终端隐藏输入。
+需要预填账号时，可使用自动配置参数 `--school-username` / `--email-username`；
+完整参数见 `telecom-agent setup --help`。学校和邮箱密码不提供命令行参数。
+校园账号已配置、后来想补邮箱时，可打开 Web 配置页填写以下两个字段：
+
+```ini
+EMAIL_USERNAME=firstname.lastname@telecom-paris.fr
+EMAIL_PASSWORD=你的邮箱密码
+```
+
+邮箱地址通常不同于 cerbère 登录名。邮箱未配置时，登录、DDL、课表和成绩查询仍可使用。
+
+### 3.4 Web 配置
+
+运行 `telecom-agent web` 打开本地配置页，可保存 LLM 提供商、学校账号、可选邮箱
+和机器人设置。LLM 支持现有 DeepSeek、OpenAI、Anthropic 预设及自定义兼容接口。
+
+Web 表单与聊天使用同一套解析规则：显式保存的设置优先，缺少的字段再从所选
+提供商的环境配置和预设补齐，包括 `*_BASE_URL` / `*_MODEL`。旧配置未标明提供商、
+但保存了官方接口地址时，会识别对应提供商并读取它的环境密钥。没有已保存的 LLM
+配置时，Web 按 DeepSeek、Anthropic、OpenAI 的顺序检查密钥；CLI 的环境回退顺序见 §3.1。
+建议在 Web 中保存完整配置，使后续 CLI 和 Web 使用同一份 `agent_config.json`。
+
+同一提供商留空 API Key 时保留已保存的密钥。切换提供商会清除上一提供商的密钥、
+地址和模型，再采用新表单值及新提供商的默认设置。自定义接口需自行填写密钥、
+模型和地址，不会借用其他提供商的密钥。状态显示的是配置是否齐全，实际连通性
+需使用连接测试验证。
+
 ---
 
 ## 4. 登录（关键一步）
@@ -130,8 +158,8 @@ cookie（给 schedule/grades 用）。成功时会打印 `ws_token=set` 和三�
 
 ### 5.1 作业 DDL — `ddl`
 ```bash
-telecom-agent ddl                 # 仅未来未截止的作业，按时间升序
-telecom-agent ddl --all           # 含已截止/历史作业
+telecom-agent ddl                 # 即将截止 + 最近 15 天内已截止的作业，按时间升序
+telecom-agent ddl --all           # 包含接口返回的全部历史作业，不限 15 天
 telecom-agent ddl --school telecom-paris   # 只看某校
 ```
 输出示例（`✓` = 已提交）：
@@ -170,8 +198,16 @@ telecom-agent          # 默认进入对话；等同 telecom-agent chat
 ```
 助手是英文系统提示词、**语言自适应**：你用中文/法文/英文提问，它就用同一种语言回答。
 它能调用的工具包括：`get_ddls` / `get_schedule` / `get_grades`（即上面三条命令的数据）、
-提醒事项、邮件（发信前必定先给你看草稿确认）、本地作业文件读取/解析、执行 Python、
+提醒事项、邮件、本地作业文件读取/解析、执行 Python、
 抓网页、以及 MCP / 技能扩展。
+
+执行 Python 时，交互式终端会展示完整代码并询问 `Execute this exact code? [y/N]`。
+只有输入 `y` 或 `yes` 后才执行；回车、拒绝或没有交互终端时不会执行。
+Web、Telegram 和微信入口默认拒绝任意 Python 执行。获准代码使用当前进程的
+文件与环境权限运行，这个确认机制不是沙箱。
+
+发邮件的提示词要求先展示草稿、取得确认，但目前发送工具还没有与 Python 相同的
+宿主侧强制确认机制。这是待补齐项，不能把对话约定当作已经实现的执行限制。
 
 > 若助手说数据为空且疑似登录过期，按它提示重跑 `telecom-agent login` 后再问。
 
@@ -191,7 +227,8 @@ telecom-agent --lang zh ddl       # 临时指定本次语言
 
 ## 8. 机器人
 
-保留 **Telegram** 与 **微信** 两种（飞书 / QQ 已下线）。功能与终端对话一致。
+保留 **Telegram** 与 **微信** 两种（飞书 / QQ 已下线）。可查询校园数据及调用
+共享工具；任意 Python 执行仅支持交互式 CLI 确认，机器人入口不执行。
 
 ```bash
 telecom-agent telegram-bot        # 启动 Telegram 机器人（长轮询）
@@ -211,13 +248,13 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 | 命令 | 作用 |
 |---|---|
 | `telecom-agent doctor` | 打印运行时路径与配置状态（排查首选） |
-| `telecom-agent setup` | 交互式配置向导（仅 LLM + 可选 Playwright） |
+| `telecom-agent setup` | LLM、学校账号、可选邮箱及 Playwright 配置向导 |
 | `telecom-agent daily-report` | 生成并推送每日学习日报到 Telegram（`--test` 只打印；`--type morning\|noon\|evening`） |
 | `telecom-agent care-check` | 跑一次主动关怀检查（按用户画像 + 当日 DDL，经 Telegram 推送；定时见下） |
 | `telecom-agent email-watcher` | 常驻监控邮箱（z.imt.fr，只读），有新邮件经 Telegram 推送（`--once` 只查一次；定时见下） |
 | `telecom-agent install-daemons` | 安装后台定时任务（日报 / 提醒 / 关怀 / 邮件监控 / 机器人常驻） |
 | `telecom-agent web` | 本地 web 配置界面（localhost:7860） |
-| `telecom-agent update` | git pull + 重新安装 |
+| `telecom-agent update` | `git pull --ff-only` 后重新安装；拉取失败即停止，不自动 rebase |
 | `telecom-agent mcp` | 启动 MCP server（对外暴露 get_ddls / get_schedule 供其他 AI agent 调用） |
 | `telecom-agent add-mcp-server` / `add-skill` / `list-skills` / `manage-skill` | 扩展工具与技能 |
 
@@ -265,6 +302,12 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 - **实测仅 telecom-paris**：多校架构已就绪，但只有 telecom-paris 真账号验证过；
   polytechnique 等学校的 SSO/门户尚未接入。
 - **三语 = 地基**：开关与助手语言自适应可用，全界面逐句翻译待后续阶段。
-- **已下线（文件仍在仓库、仅断开接线）**：飞书 / QQ 机器人、news_aggregator、
-  SJTU 论文模板、overleaf 客户端、邮件/新闻/水源监控。
-- 后续计划：Slack 机器人、全界面三语、tools.py 拆分、更多学校接入。
+- **断开接线、文件保留**：飞书 / QQ 机器人、news_aggregator、Overleaf 客户端、
+  旧 Canvas 作业助手及新闻/水源监控。SJTU 论文模板按现有约定原样保留。
+- **仍在使用**：email-watcher、日报、提醒及主动关怀，推送已适配 Telegram。
+- **验证范围**：自动化测试覆盖配置和校园接口契约；本次稳定化之后的真实账号
+  全流程、Web 浏览器交互及机器人投递仍需单独验收。
+- **CI 已有**：仓库配置了 Linux / Python 3.11、3.13 的 pytest 工作流；远端运行
+  结果和 Windows 覆盖需继续核查。
+- 后续计划：宿主侧工具授权、全界面三语、tools.py 渐进拆分、更多学校接入；
+  作业助手若恢复，应将旧 Canvas 数据源改为 Moodle，推送改为 Telegram。

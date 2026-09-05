@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SJTU Agent · 配置中心</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='%235c6ef0'/><stop offset='100%25' stop-color='%238b5cf6'/></linearGradient></defs><rect width='64' height='64' rx='14' fill='url(%23g)'/><text x='32' y='43' text-anchor='middle' font-family='-apple-system,SF Pro Display,sans-serif' font-size='30' font-weight='700' fill='white'>S</text></svg>">
+  <title>Telecom Agent · 配置中心</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='%235c6ef0'/><stop offset='100%25' stop-color='%238b5cf6'/></linearGradient></defs><rect width='64' height='64' rx='14' fill='url(%23g)'/><text x='32' y='43' text-anchor='middle' font-family='-apple-system,SF Pro Display,sans-serif' font-size='30' font-weight='700' fill='white'>T</text></svg>">
   <!-- KaTeX -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
@@ -685,7 +685,7 @@
   <!-- Sidebar -->
   <aside class="sidebar">
     <div class="sidebar-brand">
-      <div class="mark">SJTU Agent</div>
+      <div class="mark">Telecom Agent</div>
       <div class="sub">配置中心</div>
     </div>
 
@@ -711,10 +711,8 @@
     <div class="status-list">
       <div class="status-list-title">配置状态</div>
       <div class="status-item"><div class="dot miss" id="st-api"></div><span>大模型 API</span></div>
-      <div class="status-item"><div class="dot miss" id="st-canvas"></div><span>Canvas</span></div>
-      <div class="status-item"><div class="dot miss" id="st-jaccount"></div><span>jAccount</span></div>
-      <div class="status-item"><div class="dot miss" id="st-aihaoke"></div><span>AI 好课</span></div>
-      <div class="status-item"><div class="dot miss" id="st-mooc"></div><span>中国大学MOOC</span></div>
+      <div class="status-item"><div class="dot miss" id="st-campus"></div><span>校园账号</span></div>
+      <div class="status-item"><div class="dot miss" id="st-email"></div><span>邮箱</span></div>
       <div class="status-item"><div class="dot miss" id="st-wechat"></div><span>微信 Bot</span></div>
       <div class="status-item"><div class="dot miss" id="st-telegram"></div><span>Telegram</span></div>
     </div>
@@ -727,22 +725,20 @@
     <div class="page active" id="page-api">
       <div class="page-header">
         <div class="page-title">大模型 API 配置</div>
-        <div class="page-desc">配置用于对话和工具调用的 LLM API。推荐使用交大官方的致远一号。</div>
+        <div class="page-desc">配置用于对话和工具调用的 LLM API，可使用 DeepSeek、OpenAI、Anthropic 或兼容接口。</div>
       </div>
 
       <div class="card">
         <div class="card-title">🔑 API 配置</div>
 
         <div class="info-box">
-          💡 <strong>推荐使用致远一号</strong>：交大师生可在
-          <a href="https://zhiyuan.sjtu.edu.cn" target="_blank">zhiyuan.sjtu.edu.cn</a>
-          免费申请 API Key，支持 DeepSeek、GLM 等多个模型。
+          API Key 仅保存在本机。选择预设会填入推荐的 Base URL 和默认模型，也可以使用自定义 OpenAI 兼容接口。
         </div>
 
         <div class="field">
           <label>API 提供商</label>
           <select id="provider">
-            <option value="zhiyuan">致远一号（交大官方 · 推荐）</option>
+            <option value="deepseek">DeepSeek</option>
             <option value="openai">OpenAI</option>
             <option value="anthropic">Anthropic (Claude)</option>
             <option value="custom">自定义</option>
@@ -760,17 +756,6 @@
         <div class="field">
           <label>Base URL <span class="label-hint">选择预设后自动填充</span></label>
           <input type="url" id="base-url" placeholder="https://…">
-        </div>
-
-        <div class="field" id="zhiyuan-model-field" style="display:none">
-          <label>致远一号模型 <span class="label-hint">选择后自动填入下方模型名</span></label>
-          <select id="zhiyuan-model-select">
-            <option value="deepseek-chat">DeepSeek V3.2（常规）— deepseek-chat · 通用 · 32k</option>
-            <option value="deepseek-reasoner">DeepSeek V3.2（思考）— deepseek-reasoner · 深度推理 · 32k</option>
-            <option value="minimax-m2.7">MiniMax-M2.7 — minimax-m2.7 · 智能体 · 192k</option>
-            <option value="glm-5.1">GLM-5.1 — glm-5.1 · 代码/长程 · 128k</option>
-            <option value="qwen3.5-27b">Qwen3.5-27B — qwen3.5-27b · 多模态 · 256k</option>
-          </select>
         </div>
 
         <div class="field">
@@ -796,73 +781,48 @@
     <div class="page" id="page-credentials">
       <div class="page-header">
         <div class="page-title">校园凭据</div>
-        <div class="page-desc">配置 jAccount 账号、Canvas Token 等。所有凭据仅保存在本机，不上传。</div>
+        <div class="page-desc">配置 Télécom Paris SSO 与邮箱凭据。所有凭据仅保存在本机，不上传。</div>
       </div>
 
-      <!-- jAccount -->
+      <!-- Telecom Paris SSO -->
       <div class="card">
-        <div class="card-title">🎓 jAccount</div>
+        <div class="card-title">🎓 Télécom Paris SSO</div>
         <div class="info-box">
-          用于自动登录 AI 好课（aihaoke）、物理实验系统（phycai），并通过 Canvas SSO 自动创建 Token。
+          用于通过 cerbère 登录 Moodle 和 SynapseS。保存后运行 <code>telecom-agent login</code> 建立校园会话。
         </div>
         <div class="field">
-          <label>jAccount 用户名 <span class="label-hint">英文用户名，非学号</span></label>
-          <input type="text" id="jaccount-username" placeholder="例如 zhangsan" autocomplete="username">
+          <label>学校登录名 <span class="label-hint">通常形如 abc-26</span></label>
+          <input type="text" id="school-username" placeholder="例如 abc-26" autocomplete="username">
         </div>
         <div class="field">
-          <label>jAccount 密码</label>
+          <label>学校密码</label>
           <div class="pass-wrap">
-            <input type="password" id="jaccount-password" placeholder="••••••••" autocomplete="current-password">
-            <button class="pass-toggle" onclick="togglePass('jaccount-password', this)" title="显示/隐藏">👁</button>
+            <input type="password" id="school-password" placeholder="••••••••" autocomplete="current-password">
+            <button class="pass-toggle" onclick="togglePass('school-password', this)" title="显示/隐藏">👁</button>
           </div>
-        </div>
-        <div class="btn-group">
-          <button class="btn btn-primary" onclick="saveCredentials()">保存</button>
-          <span id="cred-save-msg" style="font-size:13px;color:var(--text3)"></span>
         </div>
       </div>
 
-      <!-- MOOC -->
+      <!-- Telecom Paris mailbox -->
       <div class="card">
-        <div class="card-title">📖 中国大学MOOC</div>
-        <div class="field">
-          <label>MOOC 手机号</label>
-          <input type="text" id="mooc-username" placeholder="绑定手机号" autocomplete="username">
+        <div class="card-title">✉️ Télécom Paris 邮箱 <span class="label-hint">可选</span></div>
+        <div class="info-box">
+          邮箱地址通常与 SSO 登录名不同，应填写完整地址，例如 firstname.lastname@telecom-paris.fr。
         </div>
         <div class="field">
-          <label>MOOC 密码</label>
+          <label>邮箱地址</label>
+          <input type="email" id="email-username" placeholder="firstname.lastname@telecom-paris.fr" autocomplete="email">
+        </div>
+        <div class="field">
+          <label>邮箱密码</label>
           <div class="pass-wrap">
-            <input type="password" id="mooc-password" placeholder="••••••••" autocomplete="current-password">
-            <button class="pass-toggle" onclick="togglePass('mooc-password', this)" title="显示/隐藏">👁</button>
+            <input type="password" id="email-password" placeholder="••••••••" autocomplete="current-password">
+            <button class="pass-toggle" onclick="togglePass('email-password', this)" title="显示/隐藏">👁</button>
           </div>
         </div>
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="saveMooc()">保存</button>
-        </div>
-      </div>
-
-      <!-- Canvas Token（可选，放最下方） -->
-      <div class="card" style="border-color: rgba(92,110,240,.2); opacity: .9;">
-        <div class="card-title">📚 Canvas Token <span style="font-size:12px;font-weight:400;color:var(--text3);margin-left:6px;">可选 · 通常由 jAccount 自动配置</span></div>
-        <div class="info-box" style="background:rgba(251,191,36,.06);border-color:rgba(251,191,36,.2);color:var(--text2);">
-          ⚡ 填写上方 jAccount 账号密码后，运行 <code>sjtu-agent login</code> 可自动创建 Canvas Token，<strong>无需手动填写。</strong><br><br>
-          仅当自动配置失败时，才需手动获取：登录
-          <a href="https://oc.sjtu.edu.cn/profile/settings" target="_blank">oc.sjtu.edu.cn/profile/settings</a>
-          → 页面下方「已批准的集成」→「+ 新增访问令牌」→ 复制后粘贴到此处。
-        </div>
-        <div class="field">
-          <label>Canvas Token <span class="label-hint">留空则使用自动配置的 Token</span></label>
-          <div class="pass-wrap">
-            <input type="password" id="canvas-token" placeholder="粘贴 Canvas Token…（可留空）" autocomplete="off">
-            <button class="pass-toggle" onclick="togglePass('canvas-token', this)" title="显示/隐藏">👁</button>
-          </div>
-        </div>
-        <div class="field">
-          <label>Canvas 服务器地址 <span class="label-hint">通常无需修改</span></label>
-          <input type="url" id="canvas-base-url" value="https://oc.sjtu.edu.cn">
-        </div>
-        <div class="btn-group">
-          <button class="btn btn-secondary" onclick="saveCanvas()">保存</button>
+          <button class="btn btn-primary" onclick="saveCredentials()">保存校园与邮箱凭据</button>
+          <span id="cred-save-msg" style="font-size:13px;color:var(--text3)"></span>
         </div>
       </div>
     </div>
@@ -888,7 +848,7 @@
         <div id="wechat-unconfigured">
           <div class="info-box">
             基于 ilink 协议，无需第三方微信框架。配置步骤：<br>
-            1. 在终端运行 <code>sjtu-agent wechat-bot --login</code><br>
+            1. 在终端运行 <code>telecom-agent wechat-bot --login</code><br>
             2. 用微信扫码授权后，Token 将自动保存到 config.json<br>
             3. 刷新此页面即可看到【已配置】状态
           </div>
@@ -899,7 +859,7 @@
         <div id="wechat-configured" style="display:none">
           <div class="info-box" style="background:rgba(52,211,153,.08);border-color:rgba(52,211,153,.2);color:var(--green);">
             ✅ 微信 Bot 已配置（Token 已保存）。<br>
-            若需重新扫码登录，在终端运行：<code>sjtu-agent wechat-bot --login</code>
+            若需重新扫码登录，在终端运行：<code>telecom-agent wechat-bot --login</code>
           </div>
         </div>
       </div>
@@ -949,13 +909,11 @@
         <div class="msg assistant">
           <div class="avatar">A</div>
           <div class="bubble md">
-            <p>👋 你好！我是 SJTU Agent。我接入了完整工具链，可以帮你：</p>
+            <p>你好，我是 Telecom Agent，可以帮你处理 Télécom Paris / IP Paris 的学习事务：</p>
             <ul>
-              <li>查 DDL、课表、成绩、物理实验安排</li>
-              <li>下载 Canvas 作业材料</li>
-              <li>搜索水源、教务处、传承交大</li>
+              <li>查询 Moodle DDL、SynapseS 课表与成绩</li>
+              <li>读取本地作业材料并整理任务</li>
               <li>读/发邮件、管理提醒事项</li>
-              <li>办理 my.sjtu.edu.cn 上的业务</li>
             </ul>
             <p>有什么需要帮忙的？</p>
           </div>
@@ -987,7 +945,7 @@ document.querySelectorAll('.nav-item').forEach(el => {
 
 // ── Provider presets ─────────────────────────────────────────────────────────
 const PRESETS = {
-  zhiyuan:   { base_url: 'https://models.sjtu.edu.cn/api/v1', model: 'deepseek-chat' },
+  deepseek:  { base_url: 'https://api.deepseek.com', model: 'deepseek-chat' },
   openai:    { base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   anthropic: { base_url: 'https://api.anthropic.com', model: 'claude-sonnet-4-5' },
   custom:    { base_url: '', model: '' },
@@ -998,26 +956,11 @@ function updateProviderUI(provider) {
   if (!preset) return;
   if (preset.base_url) document.getElementById('base-url').value = preset.base_url;
   if (preset.model)    document.getElementById('model').value = preset.model;
-  // 显示/隐藏致远一号快捷模型选择器
-  const zhiyuanField = document.getElementById('zhiyuan-model-field');
-  if (provider === 'zhiyuan') {
-    zhiyuanField.style.display = '';
-    // 同步 select → model input
-    const sel = document.getElementById('zhiyuan-model-select');
-    document.getElementById('model').value = sel.value;
-  } else {
-    zhiyuanField.style.display = 'none';
-  }
 }
 
 document.getElementById('provider').addEventListener('change', function() {
   document.getElementById('api-key').value = '';
   updateProviderUI(this.value);
-});
-
-// 致远一号模型快捷选择 → 同步到 model 输入框
-document.getElementById('zhiyuan-model-select').addEventListener('change', function() {
-  document.getElementById('model').value = this.value;
 });
 
 // ── Toggle password visibility ───────────────────────────────────────────────
@@ -1107,30 +1050,12 @@ async function saveApi() {
 async function saveCredentials() {
   const data = await postSave({
     section: 'credentials',
-    jaccount_username: document.getElementById('jaccount-username').value,
-    jaccount_password: document.getElementById('jaccount-password').value,
+    school_username: document.getElementById('school-username').value,
+    school_password: document.getElementById('school-password').value,
+    email_username: document.getElementById('email-username').value,
+    email_password: document.getElementById('email-password').value,
   });
-  if (data.ok) { showToast('jAccount 凭据已保存'); refreshStatus(); }
-  else showToast(data.error || '保存失败', 'error');
-}
-
-async function saveCanvas() {
-  const data = await postSave({
-    section: 'credentials',
-    canvas_token:    document.getElementById('canvas-token').value,
-    canvas_base_url: document.getElementById('canvas-base-url').value,
-  });
-  if (data.ok) { showToast('Canvas Token 已保存'); refreshStatus(); }
-  else showToast(data.error || '保存失败', 'error');
-}
-
-async function saveMooc() {
-  const data = await postSave({
-    section: 'credentials',
-    mooc_username: document.getElementById('mooc-username').value,
-    mooc_password: document.getElementById('mooc-password').value,
-  });
-  if (data.ok) { showToast('MOOC 凭据已保存'); refreshStatus(); }
+  if (data.ok) { showToast('校园与邮箱凭据已保存'); refreshStatus(); }
   else showToast(data.error || '保存失败', 'error');
 }
 
@@ -1183,10 +1108,8 @@ async function refreshStatus() {
     const res = await fetch('/api/status');
     const s = await res.json();
     setDot('st-api',      s.api);
-    setDot('st-canvas',   s.canvas);
-    setDot('st-jaccount', s.jaccount);
-    setDot('st-aihaoke',  s.aihaoke);
-    setDot('st-mooc',     s.mooc);
+    setDot('st-campus',   s.campus);
+    setDot('st-email',    s.email);
     setDot('st-wechat',   s.wechat);
     setDot('st-telegram', s.telegram);
   } catch (e) {}
@@ -1198,29 +1121,21 @@ async function loadConfig() {
     const c = await res.json();
 
     // API page
-    const provider = c.provider || 'zhiyuan';
+    const provider = c.provider || 'custom';
     document.getElementById('provider').value = provider;
     updateProviderUI(provider);
     if (c.base_url) document.getElementById('base-url').value = c.base_url;
     if (c.model)    document.getElementById('model').value = c.model;
-    // sync zhiyuan model select if applicable
-    if (provider === 'zhiyuan' && c.model) {
-      const sel = document.getElementById('zhiyuan-model-select');
-      const opt = [...sel.options].find(o => o.value === c.model);
-      if (opt) sel.value = c.model;
-    }
     // API key 显示脱敏占位符（已设置时显示掩码占位，让用户知道已配置）
     if (c.api_key_set) {
       document.getElementById('api-key').placeholder = c.api_key_masked + ' （已配置，粘贴新值以覆盖）';
     }
 
     // Credentials page
-    if (c.jaccount_username) document.getElementById('jaccount-username').value = c.jaccount_username;
-    if (c.jaccount_password_set) document.getElementById('jaccount-password').placeholder = '••••••• （已配置）';
-    if (c.canvas_token_set)  document.getElementById('canvas-token').placeholder = c.canvas_token_masked + ' （已配置）';
-    if (c.canvas_base_url)   document.getElementById('canvas-base-url').value = c.canvas_base_url;
-    if (c.mooc_username)     document.getElementById('mooc-username').value = c.mooc_username;
-    if (c.mooc_password_set) document.getElementById('mooc-password').placeholder = '••••••• （已配置）';
+    if (c.school_username) document.getElementById('school-username').value = c.school_username;
+    if (c.school_password_set) document.getElementById('school-password').placeholder = '••••••• （已配置）';
+    if (c.email_username) document.getElementById('email-username').value = c.email_username;
+    if (c.email_password_set) document.getElementById('email-password').placeholder = '••••••• （已配置）';
 
     // Push page — WeChat
     if (c.wechat_set) {
@@ -1317,9 +1232,6 @@ const TOOL_LABELS = {
   get_schedule: '获取课表',
   query_grades: '查询成绩',
   check_setup: '检查配置',
-  download_assignments: '下载作业',
-  search_campus: '搜索校园',
-  browse_mysjtu: '浏览交大门户',
   list_reminders: '查看提醒',
   read_emails: '读取邮件',
   send_email: '发送邮件',
@@ -1490,7 +1402,7 @@ function _showWechatQR(data) {
       const statusEl = document.getElementById('wechat-qr-status');
       if (s.status === 'success') {
         clearInterval(timer);
-        if (statusEl) statusEl.innerHTML = '✅ 扫码成功！微信 Bot 已登录' + (s.daemon_started ? '，守护进程已启动。' : '，请运行 sjtu-agent wechat-bot。');
+        if (statusEl) statusEl.innerHTML = '✅ 扫码成功！微信 Bot 已登录' + (s.daemon_started ? '，守护进程已启动。' : '，请运行 telecom-agent wechat-bot。');
         // 刷新状态点
         loadStatus();
       } else if (s.status === 'expired') {

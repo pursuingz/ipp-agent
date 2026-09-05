@@ -23,7 +23,13 @@ def _get_launchd_state_checker():
         except ImportError:
             pass
     return None
-from telecom_agent.paths import AGENT_CONFIG_PATH, CONFIG_PATH, ENV_PATH, describe_runtime_paths
+from telecom_agent.paths import (
+    AGENT_CONFIG_PATH,
+    CONFIG_PATH,
+    ENV_PATH,
+    atomic_write_json,
+    describe_runtime_paths,
+)
 from telecom_agent.terminal_ui import print_bullets, print_json, print_key_value, print_markdown_message, print_rule, print_status
 
 
@@ -221,30 +227,23 @@ def _read_secret(prompt: str) -> str:
 
 def _cli_credential_updates(args: argparse.Namespace) -> dict[str, str]:
     return {
-        "canvas_token": args.canvas_token or "",
+        "school_username": args.school_username or "",
+        "school_password": "",
+        "email_username": args.email_username or "",
+        "email_password": "",
     }
 
 
 def _collect_credential_updates(args: argparse.Namespace, status: dict) -> dict[str, str]:
-    import agent
-
     updates = _cli_credential_updates(args)
-
-    if args.skip_credential_prompts:
+    if args.skip_credential_prompts or args.assume_yes:
         return updates
-
-    if not status["canvas"]["has_token"] and not args.assume_yes:
-        if _confirm("Save a Canvas API token now?", True, False):
-            canvas_info = agent.tool_setup_canvas(open_browser=False)
-            settings_url = canvas_info.get("settings_url", "https://oc.sjtu.edu.cn/profile/settings")
-            print("Canvas token settings page:", settings_url)
-            if _confirm("Open the Canvas settings page in your browser now?", True, False):
-                try:
-                    webbrowser.open(settings_url)
-                except Exception:
-                    print("Could not open the browser automatically.")
-            updates["canvas_token"] = input("Paste the Canvas token here (leave blank to skip): ").strip()
-
+    updates["school_username"] = input("Telecom Paris login username (blank to skip): ").strip()
+    if updates["school_username"]:
+        updates["school_password"] = _read_secret("Telecom Paris login password: ").strip()
+    updates["email_username"] = input("Telecom Paris email address (blank to skip): ").strip()
+    if updates["email_username"]:
+        updates["email_password"] = _read_secret("Telecom Paris email password: ").strip()
     return updates
 
 
@@ -253,14 +252,12 @@ def _apply_credential_updates(updates: dict[str, str]) -> dict[str, object] | No
 
     if not any(updates.values()):
         return None
-    return agent.tool_save_credentials(**updates)
+    return agent.tool_save_credentials(school_id="telecom-paris", **updates)
 
 
 def _maybe_create_skeleton_config() -> None:
-    import agent
-
     if not CONFIG_PATH.exists():
-        agent.tool_save_credentials()
+        atomic_write_json(CONFIG_PATH, {})
 
 
 def _print_setup_status(status: dict) -> None:
@@ -283,7 +280,6 @@ def _ready_for_daemons(status: dict) -> bool:
     import os
     has_runtime_inputs = any(
         [
-            status["canvas"]["has_token"],
             bool(os.environ.get("SCHOOL_TELECOM_PARIS_USERNAME", "").strip()),
             bool(os.environ.get("EMAIL_USERNAME", "").strip()),
         ]
@@ -463,10 +459,6 @@ def _classify_reply(raw: str) -> str:
         return "help"
     if any(token in text for token in ["状态", "体检", "summary", "status", "doctor", "检查"]):
         return "status"
-    if "canvas" in text and any(token in text for token in ["auto", "自动", "代我", "帮我"]):
-        return "auto_canvas"
-    if "canvas" in text and any(token in text for token in ["open", "打开", "浏览器", "page", "网页"]):
-        return "open_canvas"
     if any(token in text for token in ["跳过", "先不", "稍后", "later", "skip", "不用", "不要", "不需要", "不了"]):
         return "skip"
     if any(token in text for token in ["为什么", "为何", "怎么", "什么", "?", "？", "why", "how", "what"]):
@@ -491,7 +483,7 @@ class SetupConversation:
 
     def quit_setup(self) -> bool:
         self.exit_code = 0
-        self.say("这次 setup 我先停在这里。你之后重新运行 sjtu-agent setup 就能接着配。")
+        self.say("这次 setup 我先停在这里。你之后重新运行 telecom-agent setup 就能接着配。")
         return False
 
     def prompt(self) -> str:
@@ -515,8 +507,6 @@ class SetupConversation:
         self.say("你可以直接用自然语言回答我。常用命令有：status 查看体检，help 查看帮助，skip 跳过当前步骤，quit 退出 setup。")
         if step == "agent":
             self.say("在 LLM 这一步，我会先收集 base URL、API key 和模型名。这样后面你就可以直接进入真正的 agent 对话。")
-        if step == "canvas":
-            self.say("在 Canvas 这一步，如果条件就绪我会先直接自动尝试创建；如果失败，你仍然可以 open canvas 或直接粘贴 token。")
 
     def answer_question(self, raw: str, step: str, status: dict) -> str:
         text = raw.strip().lower()
@@ -524,20 +514,10 @@ class SetupConversation:
         if "llm" in text or "模型" in text or "api key" in text or "base url" in text:
             return (
                 "我会先把驱动 Agent 的大模型接口写进 agent_config.json。"
-                "配好之后，你就可以直接运行 sjtu-agent，用完整的 agent 对话继续引导剩余配置。"
-            )
-        if "canvas" in text or "token" in text:
-            if status["canvas"].get("can_auto_fetch"):
-                return (
-                    "我现在可以先尝试自动创建并保存 Canvas token。"
-                    "如果自动流程失败，再回退到手动打开页面和粘贴 token。"
-                )
-            return (
-                f"Canvas token 还是需要在 {status['canvas']['settings_url']} 这个页面里确认生成。"
-                "我会尽量缩短步骤：帮你打开页，必要时再让你粘贴 token。"
+                "配好之后，你就可以直接运行 telecom-agent，用完整的 agent 对话继续引导剩余配置。"
             )
         if "playwright" in text or "chromium" in text or "浏览器自动化" in text:
-            return "Playwright Chromium 用于自动登录、刷新 cookie 和网页抓取。这不会替代你平时使用的 Chrome，只是给 agent 一个可控的浏览器执行环境。"
+            return "Playwright Chromium 用于 Télécom/IP Paris SSO 自动登录和会话保存。这不会替代你平时使用的 Chrome，只是给 agent 一个可控的浏览器执行环境。"
         if "launchd" in text or "后台" in text or "自动启动" in text or "telegram" in text:
             return "launchd 是 macOS 的后台任务系统。我会把日报、提醒检查和 Telegram bot 安装成用户级 LaunchAgent，方便开机后自动运行。"
         if "文件" in text or "保存" in text or "目录" in text or "在哪里" in text:
@@ -570,11 +550,6 @@ class SetupConversation:
             return "handled"
         if intent == "quit":
             return "quit"
-        if intent == "open_canvas":
-            self.open_canvas_page()
-            return "handled"
-        if intent == "auto_canvas":
-            return "auto_canvas"
         if intent == "question":
             self.say(self.answer_question(raw, step, status))
             return "handled"
@@ -666,7 +641,7 @@ class SetupConversation:
             return True
 
     def handle_playwright(self, status: dict) -> bool:
-        self.say("我发现 Playwright Chromium 还没准备好。自动登录、cookie 刷新和水源授权都依赖它。")
+        self.say("我发现 Playwright Chromium 还没准备好。Télécom/IP Paris SSO 自动登录依赖它。")
         self.say("我现在直接替你安装；如果安装失败，我再告诉你手动处理方式。")
         if not _install_playwright_chromium():
             self.say("Playwright Chromium 安装失败了。你可以稍后重试，或者手工运行 python -m playwright install chromium。")
@@ -685,7 +660,6 @@ class SetupConversation:
         return bool(
             os.environ.get("SCHOOL_TELECOM_PARIS_USERNAME", "").strip()
             and os.environ.get("SCHOOL_TELECOM_PARIS_PASSWORD", "").strip()
-            and os.environ.get("EMAIL_USERNAME", "").strip()
         )
 
     def _test_email_login(self) -> tuple[bool, str]:
@@ -926,7 +900,7 @@ class SetupConversation:
             self.say("当前还有硬性依赖缺失，所以这轮 setup 不能继续。")
             for item in fatal_errors:
                 print(f"- {item}")
-            self.say("先把这些依赖补齐，再重新运行 sjtu-agent setup。")
+            self.say("先把这些依赖补齐，再重新运行 telecom-agent setup。")
             return 1
 
         chromium_status = _check_playwright_chromium()
@@ -975,7 +949,7 @@ def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.Argume
     parser.add_argument(
         "--skip-credential-prompts",
         action="store_true",
-        help="do not ask for Canvas inputs",
+        help="do not ask for Telecom school or email credentials",
     )
     parser.add_argument(
         "--skip-launchd",
@@ -985,7 +959,7 @@ def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.Argume
     parser.add_argument(
         "--write-daemons-only",
         action="store_true",
-        help="write launchd plist files without loading them",
+        help="write background service files without loading them",
     )
     parser.add_argument(
         "--output-dir",
@@ -995,7 +969,7 @@ def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.Argume
     parser.add_argument(
         "--python-executable",
         default=sys.executable,
-        help="python executable that launchd should use",
+        help="python executable that background services should use",
     )
     parser.add_argument(
         "--services",
@@ -1019,9 +993,10 @@ def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.Argume
         "--telegram-throttle",
         type=int,
         default=10,
-        help="launchd throttle interval for telegram bot restarts, default 10",
+        help="service throttle interval for telegram bot restarts, default 10",
     )
-    parser.add_argument("--canvas-token", default="", help="Canvas API token to save")
+    parser.add_argument("--school-username", default="", help="Telecom Paris SSO username to save")
+    parser.add_argument("--email-username", default="", help="Telecom Paris mailbox address to save")
     parser.add_argument("--llm-base-url", default="", help="LLM API base URL to save")
     parser.add_argument("--llm-api-key", default="", help="LLM API key to save")
     parser.add_argument("--llm-model", default="", help="LLM model name to save")

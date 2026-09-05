@@ -30,6 +30,11 @@ FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "moodle_assignments.json"
 # Use 2026-06-08 noon Paris time so it falls between them.
 FIXED_NOW = datetime.datetime(2026, 6, 8, 12, 0, 0, tzinfo=ZoneInfo("Europe/Paris"))
 
+# A "now" far enough past Lab 1 (2026-05-28) that it falls OUTSIDE the default
+# 15-day past window — used to assert the strict future-only edge of the filter.
+# 2026-06-20 is 23 days after Lab 1.
+NOW_BEYOND_WINDOW = datetime.datetime(2026, 6, 20, 12, 0, 0, tzinfo=ZoneInfo("Europe/Paris"))
+
 
 def _make_school(school_id: str = "ip-paris", moodle_base_url: str = BASE_URL) -> School:
     return School(
@@ -164,21 +169,47 @@ def test_empty_moodle_base_url_raises_auth_error(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Default filter: include_past=False → only future assignments returned
+# Default filter: include_past=False → future + recently-overdue (15-day window)
 # ---------------------------------------------------------------------------
 
-def test_future_only_by_default(monkeypatch):
-    """With include_past=False (default), only future duedates survive."""
+def test_default_includes_recent_overdue(monkeypatch):
+    """With include_past=False, future items AND overdue items within the default
+    15-day past window survive."""
     fake = _make_fake_ws(_load_fixture(), _SUBMISSION_STATUS)
     monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake)
 
-    school = _make_school()
-    session = _make_session()
-
-    result = moodle_ddls(school, session, now=FIXED_NOW)
-
-    # Only "Project Report" (future) survives; "Lab 1" (past) filtered out.
+    # FIXED_NOW is only 11 days after Lab 1's due date (2026-05-28), so Lab 1 is
+    # inside the 15-day window and survives alongside the future Project Report.
     # "Lab 2 — no due date" is skipped by parse_assignments (duedate==0).
+    result = moodle_ddls(_make_school(), _make_session(), now=FIXED_NOW)
+
+    assert {r["name"] for r in result} == {"Lab 1", "Project Report"}
+
+
+def test_default_excludes_overdue_beyond_window(monkeypatch):
+    """Overdue items older than the 15-day window are dropped by default."""
+    fake = _make_fake_ws(_load_fixture(), _SUBMISSION_STATUS)
+    monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake)
+
+    # NOW_BEYOND_WINDOW is 23 days after Lab 1 → outside the window → only the
+    # future Project Report survives.
+    result = moodle_ddls(_make_school(), _make_session(), now=NOW_BEYOND_WINDOW)
+
+    assert len(result) == 1
+    assert result[0]["name"] == "Project Report"
+
+
+def test_past_window_zero_is_strict_future_only(monkeypatch):
+    """past_window=timedelta(0) restores the strict 'future only' behaviour."""
+    fake = _make_fake_ws(_load_fixture(), _SUBMISSION_STATUS)
+    monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake)
+
+    result = moodle_ddls(
+        _make_school(), _make_session(),
+        past_window=datetime.timedelta(0), now=FIXED_NOW,
+    )
+
+    # Lab 1 (11 days overdue) is now excluded; only the future item remains.
     assert len(result) == 1
     assert result[0]["name"] == "Project Report"
 
@@ -264,9 +295,10 @@ def test_url_and_course_values(monkeypatch):
     fake = _make_fake_ws(_load_fixture(), _SUBMISSION_STATUS)
     monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake)
 
-    result = moodle_ddls(_make_school(), _make_session(), now=FIXED_NOW)
+    # now beyond the 15-day window → only the future Project Report survives.
+    result = moodle_ddls(_make_school(), _make_session(), now=NOW_BEYOND_WINDOW)
 
-    report = result[0]  # only survivor with include_past=False
+    report = result[0]  # only survivor
     assert report["course"] == "Course Beta"
     assert report["url"] == f"{BASE_URL}/mod/assign/view.php?id=300003"
 
@@ -276,11 +308,12 @@ def test_url_and_course_values(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_submission_status_fetched_only_for_survivors(monkeypatch):
-    """With include_past=False, submission_status called only for future assignids."""
+    """With include_past=False, submission_status called only for surviving assignids."""
     fake = _make_fake_ws(_load_fixture(), _SUBMISSION_STATUS)
     monkeypatch.setattr("telecom_agent.campus.moodle._ws_call", fake)
 
-    moodle_ddls(_make_school(), _make_session(), include_past=False, now=FIXED_NOW)
+    # now beyond the window → single survivor, so status is fetched exactly once.
+    moodle_ddls(_make_school(), _make_session(), include_past=False, now=NOW_BEYOND_WINDOW)
 
     # Only 1 survivor (Project Report, assignid=20003)
     status_calls = [

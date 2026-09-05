@@ -30,6 +30,24 @@ def test_campus_tools_registered_and_sjtu_ddl_gone():
     assert "get_all" not in names
 
 
+def test_get_ddls_schema_describes_default_window():
+    schema = next(
+        tf["function"] for tf in tools.TOOLS
+        if tf["function"]["name"] == "get_ddls"
+    )
+    include_past = schema["parameters"]["properties"]["include_past"]
+
+    schema_description = schema["description"].lower()
+    include_past_description = include_past["description"].lower()
+
+    for description in (schema_description, include_past_description):
+        assert "upcoming" in description
+        assert "recently overdue" in description
+        assert "15 days" in description
+        assert "all past" in description
+    assert "upcoming only" not in include_past_description
+
+
 def test_get_ddls_dispatch(monkeypatch):
     due = datetime(2026, 3, 14, 17, 0, tzinfo=_TZ)
     monkeypatch.setattr(ddl_mod, "collect_ddls", lambda include_past=False: [

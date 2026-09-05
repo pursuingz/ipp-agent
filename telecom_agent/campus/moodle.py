@@ -13,6 +13,12 @@ import requests
 
 PARIS_TZ = ZoneInfo("Europe/Paris")
 
+# How far into the past the default (include_past=False) DDL view still reaches.
+# Upcoming assignments are always shown; recently-overdue ones within this window
+# stay visible too (e.g. so a just-missed deadline you might still submit isn't
+# silently hidden). include_past=True ignores this and returns everything.
+DEFAULT_PAST_WINDOW = datetime.timedelta(days=15)
+
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -156,6 +162,7 @@ def moodle_ddls(
     session: dict | None,
     *,
     include_past: bool = False,
+    past_window: datetime.timedelta = DEFAULT_PAST_WINDOW,
     now: datetime.datetime | None = None,
 ) -> list[dict]:
     """Fetch Moodle DDLs for a single school and return a tagged list of dicts.
@@ -163,7 +170,11 @@ def moodle_ddls(
     Args:
         school:       A School dataclass instance (must have .id, .moodle_base_url).
         session:      Session dict with 'ws_token' key; pass {} or None if absent.
-        include_past: If False (default), assignments with due < now are filtered out.
+        include_past: If True, return every assignment regardless of due date.
+        past_window:  When include_past is False (default), assignments due within
+                      this timedelta before `now` are still kept; anything older
+                      is dropped. Defaults to DEFAULT_PAST_WINDOW (15 days). Pass
+                      timedelta(0) for the strict "future only" behaviour.
         now:          Reference datetime for the past/future filter.  If None,
                       defaults to datetime.datetime.now(PARIS_TZ).  Provide a
                       fixed value in tests to avoid depending on the wall clock.
@@ -195,11 +206,13 @@ def moodle_ddls(
     raw_payload = _ws_call(base, token, "mod_assign_get_assignments")
     assignments = parse_assignments(raw_payload, base, tz=PARIS_TZ)
 
-    # Filter by due date
+    # Filter by due date. By default keep upcoming assignments plus any that
+    # became overdue within past_window; include_past=True keeps everything.
     if include_past:
         survivors = assignments
     else:
-        survivors = [a for a in assignments if a["due"] >= now]
+        cutoff = now - past_window
+        survivors = [a for a in assignments if a["due"] >= cutoff]
 
     # Fetch submission status only for survivors
     assignids = [a["assignid"] for a in survivors]

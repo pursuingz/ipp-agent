@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "telecom-agent"
 version = "0.2.0-rc7"
-description = "Deployable SJTU campus agent with CLI, Telegram bot, and MCP server entrypoints."
+description = "Deployable Telecom Paris and IP Paris campus agent with CLI, bots, and MCP entrypoints."
 readme = "README.md"
 requires-python = ">=3.10"
 dynamic = ["dependencies"]

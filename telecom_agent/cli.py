@@ -93,7 +93,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
     if not pip.exists():
         pip = Path(sys.executable).parent / "pip3"
 
-    print(f"sjtu-agent 更新工具")
+    print("telecom-agent update")
     print(f"  当前版本：{__version__}")
     print(f"  项目目录：{PROJECT_ROOT}")
 
@@ -186,23 +186,12 @@ def _cmd_update(args: argparse.Namespace) -> int:
         if result.returncode == 0:
             print("[OK] 代码已更新。")
         else:
-            # fast-forward 失败 → 可能是本地有提交导致分叉，尝试 rebase
-            print("  (fast-forward 不可用，尝试 rebase…)")
-            rebase_result = subprocess.run(
-                [git, "pull", "--rebase"],
-                cwd=str(PROJECT_ROOT),
-                capture_output=False,
-            )
-            if rebase_result.returncode == 0:
-                print("[OK] 代码已更新（rebase 方式）。")
-            else:
-                print("[!] 自动更新失败，请手动处理：")
-                print(f"    cd {PROJECT_ROOT}")
-                print("    git status    # 查看当前状态")
-                print("    git log --oneline -5   # 查看本地提交")
-                print("    如有未推送的本地提交，可尝试: git pull --rebase")
-                print("    或放弃本地修改: git reset --hard origin/main")
-                return 1
+            print("[!] Fast-forward update is not possible; no history-changing command was run.")
+            print(f"    cd {PROJECT_ROOT}")
+            print("    git status")
+            print("    git log --oneline --decorate -5")
+            print("    Resolve the branch divergence manually, then rerun telecom-agent update.")
+            return 1
 
     # ── 3. pip install -e . ────────────────────────────────────────────────
     print("\n正在重新安装…")
@@ -302,7 +291,7 @@ def _cmd_ddl(args: argparse.Namespace) -> int:
         if include_past:
             print("No Moodle assignments found.")
         else:
-            print("No upcoming Moodle deadlines.")
+            print("No upcoming or recently overdue Moodle assignments found.")
         return 0
 
     print(f"{'Due':<17}  {'St':2}  {'School':<12}  {'Course'} — Assignment")
@@ -605,7 +594,14 @@ def build_parser() -> argparse.ArgumentParser:
     login_p.set_defaults(func=_cmd_login)
     ddl_p = subparsers.add_parser("ddl", help="aggregate Moodle assignment deadlines across enabled schools")
     ddl_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
-    ddl_p.add_argument("--all", action="store_true", help="include past/already-due assignments")
+    ddl_p.add_argument(
+        "--all",
+        action="store_true",
+        help=(
+            "include all past assignments "
+            "(default: upcoming assignments and assignments overdue within the last 15 days)"
+        ),
+    )
     ddl_p.set_defaults(func=_cmd_ddl)
     sched_p = subparsers.add_parser("schedule", help="aggregate the SynapseS class schedule across enabled schools")
     sched_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
