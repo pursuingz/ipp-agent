@@ -136,18 +136,10 @@ fi
 
 if [[ $RUN_SETUP -eq 1 ]]; then
   log "Launching telecom-agent setup"
-  exec "$VENV_BIN/telecom-agent" setup
+  SETUP_EXIT=0
+  "$VENV_BIN/telecom-agent" setup || SETUP_EXIT=$?
+  "$VENV_PY" -m telecom_agent.install_messages --platform unix --python "$VENV_PY" --setup-exit "$SETUP_EXIT"
+  exit "$SETUP_EXIT"
 fi
 
-cat <<EOF
-
-Installation complete.
-
-Open a new terminal (or run 'source ~/.zshrc'), then run:
-  telecom-agent         # start the main chat
-  telecom-agent setup   # re-run configuration
-  telecom-agent doctor  # check environment status
-
-To use it right away in the current terminal, run:
-  export PATH="$VENV_BIN:\$PATH"
-EOF
+"$VENV_PY" -m telecom_agent.install_messages --platform unix --python "$VENV_PY"

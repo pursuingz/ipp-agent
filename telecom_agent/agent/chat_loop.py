@@ -10,9 +10,11 @@ import datetime as _dt
 from pathlib import Path
 from dotenv import load_dotenv
 
-from telecom_agent.paths import AGENT_CONFIG_PATH, ENV_PATH, DDL_CACHE_PATH
+from telecom_agent.paths import AGENT_CONFIG_PATH, ENV_PATH, DDL_CACHE_PATH, atomic_write_json
+from telecom_agent import i18n
+from telecom_agent.i18n import t
 from telecom_agent.terminal_ui import print_markdown_message, print_rule
-from telecom_agent.agent.prompts import SYSTEM_PROMPT, build_date_context
+from telecom_agent.agent.prompts import build_date_context, refresh_system_prompt
 from telecom_agent.agent.runner import _make_client, _run_one_turn, _is_anthropic_model, Spinner
 from telecom_agent.agent.tools import TOOLS, run_tool, _fetch_ddls_parallel, _ddl_cache_get, tool_check_setup, _load_reminders
 
@@ -159,9 +161,9 @@ def _test_llm_connection_simple(base_url: str, api_key: str, model: str) -> tupl
     """测试 LLM API 连接是否正常。返回 (ok, error_msg)。"""
     _url = base_url.strip().rstrip("/")
     if _url and not _url.startswith(("http://", "https://")):
-        return False, f"Base URL 格式不正确（缺少 http:// 或 https://）：{_url!r}"
+        return False, t("agent.config.invalid_url", url=repr(_url))
     if not api_key.strip():
-        return False, "API Key 为空"
+        return False, t("agent.config.empty_key")
     try:
         from openai import OpenAI
         client = OpenAI(api_key=api_key.strip(), base_url=_url or None)
@@ -175,23 +177,17 @@ def _test_llm_connection_simple(base_url: str, api_key: str, model: str) -> tupl
     except Exception as e:
         err = str(e)
         if "Connection error" in err or "UnsupportedProtocol" in err or "missing an 'http" in err:
-            return False, f"无法连接到 API（{_url or 'openai 官方'}），请检查 Base URL"
-        if "401" in err or "Unauthorized" in err or "Invalid API key" in err.lower():
-            return False, "API Key 无效或已失效"
+            return False, t("agent.config.connection_error", url=_url or "https://api.openai.com/v1")
+        if "401" in err or "Unauthorized" in err or "invalid api key" in err.lower():
+            return False, t("agent.config.invalid_key")
         if "timeout" in err.lower() or "timed out" in err.lower():
-            return False, "连接超时（15s），请检查网络或 Base URL"
-        return False, f"连接失败：{err[:120]}"
+            return False, t("agent.config.timeout")
+        return False, t("agent.config.failed", error=err[:120])
 
 
 def setup_agent_config() -> dict:
-    print("\n=== Telecom Agent 首次配置 ===")
-    print("请填写用于驱动 Agent 的大模型 API 信息")
-    print("推荐选项：")
-    print("  1) OpenAI 官方：https://api.openai.com/v1")
-    print("  2) DeepSeek 官方：https://api.deepseek.com（更快更稳定）")
-    print("  3) 其他 OpenAI 兼容接口")
-    print("\n直接粘贴 API Key 即可自动识别（Base URL 自动匹配）。")
-    print("输入 quit / skip 可跳过配置直接进入 Agent（功能受限）\n")
+    i18n.ensure_language_selected()
+    print(t("agent.config.intro"))
 
     def _prompt(msg: str) -> str:
         """带退出检测的 input，Ctrl+C / EOF / quit / skip 均触发跳出。"""
@@ -199,7 +195,7 @@ def setup_agent_config() -> dict:
             val = input(msg).strip()
         except (EOFError, KeyboardInterrupt):
             raise SystemExit(0)
-        if val.lower() in ("quit", "exit", "skip", "q"):
+        if val.lower() in ("quit", "exit", "skip", "q", "quitter", "passer", "退出", "跳过"):
             raise SystemExit(0)
         return val
 
@@ -213,12 +209,12 @@ def setup_agent_config() -> dict:
     def _ask_keep(label: str, value: str, *, secret: bool = False) -> bool:
         shown = _mask_secret(value) if secret else value
         while True:
-            ans = _prompt(f"检测到已配置 {label}: {shown}，是否保留？[Y/n]: ").lower()
-            if ans in {"", "y", "yes"}:
+            ans = _prompt(t("agent.config.keep", label=label, value=shown)).lower()
+            if ans in {"", "y", "yes", "o", "oui", "是", "保留"}:
                 return True
-            if ans in {"n", "no"}:
+            if ans in {"n", "no", "non", "否"}:
                 return False
-            print("请输入 y 或 n。")
+            print(t("agent.config.yes_no"))
 
     current = load_agent_config()
     base_url = str(current.get("base_url", "")).strip()
@@ -226,66 +222,64 @@ def setup_agent_config() -> dict:
     model = str(current.get("model", "")).strip() or "deepseek-v4-flash"
 
     if base_url or api_key or model:
-        print("检测到已有模型配置，下面逐项询问是否保留。")
+        print(t("agent.config.existing"))
         try:
             if base_url and not _ask_keep("API Base URL", base_url):
                 base_url = ""
             if api_key and not _ask_keep("API Key", api_key, secret=True):
                 api_key = ""
-            if model and not _ask_keep("模型名称", model):
+            if model and not _ask_keep(t("agent.config.model_label"), model):
                 model = "deepseek-v4-flash"
         except SystemExit:
-            print("\n已跳过 API 配置。部分依赖 LLM 的功能将不可用。")
-            print("你可以后续运行 telecom-agent setup 补充配置，或使用 /model 命令修改。\n")
+            print(t("agent.config.skipped"))
             return {"base_url": "", "api_key": "", "model": "deepseek-v4-flash"}
 
     while True:
         try:
             base_input = _prompt(
-                f"API Base URL（如 https://api.openai.com/v1，回车保留当前: {base_url or 'https://api.openai.com/v1'}）: "
+                t("agent.config.url_prompt", value=base_url or "https://api.openai.com/v1")
             )
             if base_input:
                 base_url = base_input
 
-            key_hint = _mask_secret(api_key) if api_key else "未设置"
-            key_input = _prompt(f"API Key（回车保留当前: {key_hint}）: ")
+            key_hint = _mask_secret(api_key) if api_key else t("agent.config.unset")
+            key_input = _prompt(t("agent.config.key_prompt", value=key_hint))
             if key_input:
                 api_key = key_input
 
             model_input = _prompt(
-                f"模型名称（如 deepseek-v4-flash / deepseek-v4-pro，回车保留当前: {model or 'deepseek-v4-flash'}）: "
+                t("agent.config.model_prompt", value=model or "deepseek-v4-flash")
             )
             if model_input:
                 model = model_input
             if not model:
                 model = "deepseek-v4-flash"
         except SystemExit:
-            print("\n已跳过 API 配置。部分依赖 LLM 的功能将不可用。")
-            print("你可以后续运行 telecom-agent setup 补充配置，或使用 /model 命令修改。\n")
+            print(t("agent.config.skipped"))
             # 返回一个"空"配置，让 chat_loop 仍可启动（工具调用不受影响）
             return {"base_url": "", "api_key": "", "model": "deepseek-v4-flash"}
 
         if not api_key:
-            print("\n⚠️  API Key 不能为空。")
-            print("请重新输入（直接回车可重用上次输入的值；输入 quit 可跳过配置）\n")
+            print(t("agent.config.empty_key"))
+            print(t("agent.config.retry"))
             continue
 
         resolved_url = base_url or "https://api.openai.com/v1"
-        print("正在测试 API 连接，请稍候…", end="", flush=True)
+        print(t("agent.config.testing"), end="", flush=True)
         ok, err_msg = _test_llm_connection_simple(resolved_url, api_key, model)
         if ok:
-            print(" ✅ 连接成功")
+            print(t("agent.config.connected"))
             break
-        print(f"\n⚠️  连接测试失败：{err_msg}")
-        print("请重新输入（直接回车可重用上次输入的值；输入 quit 可跳过配置）\n")
+        print(t("agent.config.failed", error=err_msg))
+        print(t("agent.config.retry"))
 
     cfg = {
         "base_url": resolved_url,
         "api_key":  api_key,
         "model":    model,
     }
-    AGENT_CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
-    print("\nAgent 配置已保存。\n")
+    atomic_write_json(AGENT_CONFIG_PATH, cfg)
+    print(t("agent.config.saved"))
     return cfg
 
 
@@ -295,8 +289,9 @@ def setup_agent_config() -> dict:
 
 
 def chat_loop(client, model: str):
-    _date_ctx = build_date_context()
-    messages = [{"role": "system", "content": SYSTEM_PROMPT + _date_ctx}]
+    i18n.ensure_language_selected()
+    messages = []
+    refresh_system_prompt(messages, build_date_context())
     model_box  = [model]   # 用列表包裹使内部可修改
     client_box = [client]  # 同理，切换模型时可替换 client
 
@@ -308,16 +303,16 @@ def chat_loop(client, model: str):
 
     # ── 启动检查：直接调本地函数，无需 LLM roundtrip ─────────────────────────
 
-    print("正在检查配置状态…", flush=True)
+    print(t("agent.checking_setup"), flush=True)
     setup = tool_check_setup()
     # Télécom fork: the only thing the chat loop needs to start is a configured
     # LLM. Campus platforms (Moodle / SynapseS) are set up out-of-band via
     # `telecom-agent login`, so we no longer gate on SJTU platform cookies.
     if setup["agent"]["configured"]:
-        print("✅ LLM 已配置，可以开始对话。\n")
+        print(t("agent.ready"))
     else:
-        print("⚠️  尚未配置 LLM，请先运行 telecom-agent setup 完成配置。\n")
-    print("输入问题继续对话，输入 quit 退出。\n")
+        print(t("agent.not_configured"))
+    print(t("agent.input_help"))
 
     # ── 启动时检查即将到期的提醒事项（30分钟内）────────────────────────────
     import datetime as _dt2
@@ -336,14 +331,13 @@ def chat_loop(client, model: str):
                     _rdt = _rdt.replace(tzinfo=PARIS_TZ)
                 if _now2 <= _rdt <= _soon:
                     _due_reminders.append(
-                        f"  ⏰ 【{_r['title']}】{'开始' if _key=='start' else '结束'}"
-                        f" 于 {_rdt.strftime('%H:%M')}"
+                        t(f"agent.reminder.{_key}", title=_r["title"], time=_rdt.strftime("%H:%M"))
                         + (f"（{_r['note']}）" if _r.get("note") else "")
                     )
             except Exception:
                 pass
     if _due_reminders:
-        print_rule("即将到期的提醒事项（30分钟内）")
+        print_rule(t("agent.reminder.soon"))
         for _line in _due_reminders:
             print(_line)
         print()
@@ -352,59 +346,61 @@ def chat_loop(client, model: str):
     _update_thread.join(timeout=2)
     if _UPDATE_AVAILABLE.get("behind"):
         behind = _UPDATE_AVAILABLE["behind"]
-        print(f"💡 有 {behind} 个新提交可用，运行 telecom-agent update 即可一键更新。\n")
+        print(t("agent.update_available", count=behind))
 
     while True:
         try:
-            user_input = input(f"你[{model_box[0]}]: ").strip()
+            user_input = input(t("agent.user_prompt", model=model_box[0])).strip()
         except (EOFError, KeyboardInterrupt):
-            print("\n再见！")
+            print("\n" + t("agent.goodbye"))
             break
 
         if not user_input:
             continue
-        if user_input.lower() in ("quit", "exit", "退出", "q"):
-            print("再见！")
+        if user_input.lower() in ("quit", "exit", "退出", "q", "quitter"):
+            print(t("agent.goodbye"))
             break
 
         # 断言命令
         if user_input.startswith("/model"):
-            print_rule("切换模型配置")
+            print_rule(t("agent.config.switch"))
             cur = load_agent_config()
-            new_base  = input(f"API Base URL（当前: {cur.get('base_url','')}，回车不变）: ").strip()
-            new_key   = input(f"API Key（当前: {'*'*8 if cur.get('api_key') else '未设置'}，回车不变）: ").strip()
-            new_model = input(f"模型名称（当前: {cur.get('model','')}，回车不变）: ").strip()
+            new_base = input(t("agent.config.url_prompt", value=cur.get("base_url", ""))).strip()
+            new_key = input(t("agent.config.key_prompt", value="*" * 8 if cur.get("api_key") else t("agent.config.unset"))).strip()
+            new_model = input(t("agent.config.model_prompt", value=cur.get("model", ""))).strip()
             updated = {
                 "base_url": new_base  or cur.get("base_url", "https://api.openai.com/v1"),
                 "api_key":  new_key   or cur.get("api_key", ""),
                 "model":    new_model or cur.get("model", "deepseek-v4-flash"),
             }
-            AGENT_CONFIG_PATH.write_text(json.dumps(updated, indent=2, ensure_ascii=False))
+            atomic_write_json(AGENT_CONFIG_PATH, updated)
             client_box[0] = _make_client(updated)
             model_box[0] = updated["model"]
             # 切换协议时重置对话，避免消息格式冲突
             messages.clear()
-            messages.append({"role": "system", "content": SYSTEM_PROMPT + build_date_context()})
+            refresh_system_prompt(messages, build_date_context())
             proto = "Anthropic" if _is_anthropic_model(updated["model"]) else "OpenAI"
-            print(f"  已切换到: {updated['model']}  [协议: {proto}]（已保存，对话已重置）\n")
+            print(t("agent.config.switched", model=updated["model"], protocol=proto))
             continue
 
+        refresh_system_prompt(messages, build_date_context())
         messages.append({"role": "user", "content": user_input})
         try:
             _run_one_turn(client_box[0], model_box[0], messages)
         except KeyboardInterrupt:
-            print("\n[已中断当前请求，可继续输入]")
+            print(t("agent.interrupted"))
             # 移除未完成的 user 消息，保持历史干净
             if messages and messages[-1].get("role") == "user":
                 messages.pop()
         except Exception as e:
-            print(f"\r[错误] 本轮请求失败（{type(e).__name__}: {e}），请重新输入。")
+            print(t("agent.turn_failed", error_type=type(e).__name__, error=e))
             # 移除未完成的 user 消息
             if messages and messages[-1].get("role") == "user":
                 messages.pop()
 
 
 def main():
+    i18n.ensure_language_selected()
     os.environ["telecom_agent_INTERACTIVE_CHAT"] = "1"
     try:
         cfg = load_agent_config()

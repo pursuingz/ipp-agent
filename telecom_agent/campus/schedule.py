@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from telecom_agent.campus.session import load_session
+from telecom_agent.i18n import t
 from telecom_agent.campus.synapses import (
     PARIS_TZ,
     SynapsesAuthError,
@@ -57,7 +58,7 @@ def collect_schedule(schools=None, *, start=None, end=None) -> list[dict]:
             items = synapses_schedule(school, session, start=start, end=end)
             accumulated.extend(items)
         except (SynapsesAuthError, SynapsesError) as exc:
-            print(f"[schedule] skipping '{school.id}': {exc}")
+            print(t("campus.aggregate.skipping", service="schedule", school=school.id, details=str(exc)))
             continue
 
     accumulated.sort(key=lambda x: x["start"])

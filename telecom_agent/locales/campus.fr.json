@@ -1,0 +1,21 @@
+{
+  "campus.auth.unsupported_sso": "L'adaptateur SSO '{sso}' de l'école '{school}' n'est pas encore disponible",
+  "campus.auth.missing_moodle": "L'école '{school}' n'a pas de configuration Moodle base_url/saml_idp",
+  "campus.auth.missing_credentials": "Identifiants manquants pour '{school}' (définissez {prefix}_USERNAME/PASSWORD dans .env)",
+  "campus.auth.missing_form": "Formulaire de connexion cerbère introuvable pour '{school}' (2FA ou page modifiée ?) : {details}",
+  "campus.auth.launch_status": "    diagnostic : launch.php status={status}, has_location={has_location}",
+  "campus.auth.launch_failed": "    diagnostic : récupération du jeton de lancement impossible : {details}",
+  "campus.auth.synapses_skipped": "    diagnostic : connexion SynapseS ignorée : {details}",
+  "campus.aggregate.skipping": "[{service}] école '{school}' ignorée : {details}",
+  "campus.moodle.request_failed": "Échec de la requête Moodle : {details}",
+  "campus.moodle.auth_failed": "Échec de l'authentification Moodle : {details}",
+  "campus.moodle.api_failed": "Erreur de l'API Moodle ({code}) : {details}",
+  "campus.moodle.missing_token": "Aucun jeton Moodle WS pour l'école '{school}' ; lancez `telecom-agent login --school {school}`",
+  "campus.synapses.request_failed": "Échec de la requête SynapseS : {details}",
+  "campus.synapses.redirect": "Session SynapseS non authentifiée (redirection HTTP {status} vers /login) ; lancez `telecom-agent login`",
+  "campus.synapses.missing_url": "Aucune base_url SynapseS configurée pour l'école '{school}' ; lancez `telecom-agent login --school {school}`",
+  "campus.synapses.missing_cookies": "Aucun cookie de session SynapseS pour l'école '{school}' ; lancez `telecom-agent login --school {school}`",
+  "campus.synapses.invalid_json": "La réponse de l'emploi du temps SynapseS pour '{school}' n'est pas au format JSON",
+  "campus.synapses.invalid_list": "La réponse de l'emploi du temps SynapseS pour '{school}' n'est pas une liste JSON",
+  "campus.synapses.no_enrollments": "La session SynapseS de l'école '{school}' n'est pas authentifiée (aucune inscription visible sur la page d'accueil) ; lancez `telecom-agent login --school {school}`"
+}

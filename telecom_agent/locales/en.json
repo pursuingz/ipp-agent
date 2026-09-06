@@ -1,4 +1,6 @@
 {
+  "language.confirmed": "Language selected: English.\nLet's set up Telecom Agent.",
+  "language.save_failed": "Could not save your language. Setup has stopped; check access to the configuration directory and retry.",
   "cli.ready": "Ready. Type your message.",
   "cli.unknown_backend": "Unknown backend: {name}",
   "cli.no_api_key": "No LLM API key configured. Run `telecom-agent setup`.",

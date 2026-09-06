@@ -147,7 +147,8 @@ def install(
 ) -> dict:
     """安装（并可选加载）launchd 服务。"""
     if load and sys.platform != "darwin":
-        raise RuntimeError("launchd 安装仅支持 macOS。")
+        from telecom_agent.i18n import t
+        raise RuntimeError(t("runtime.platform_only", service="launchd", platform="macOS"))
 
     out_dir = Path(output_dir or _DEFAULT_OUTPUT_DIR).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)

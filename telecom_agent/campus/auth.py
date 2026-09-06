@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from telecom_agent.campus.launch import build_launch_url, parse_launch_token
 from telecom_agent.campus.schools import School, school_credentials
 from telecom_agent.campus.session import save_session
+from telecom_agent.i18n import t
 
 CERBERE_FIELDS = {"username": "#identifiant", "password": "#mdp"}
 
@@ -87,16 +88,16 @@ def login_school(school: School, *, headless: bool = True) -> dict:
     """
     if school.sso != "cerbere":
         raise ManualLoginRequired(
-            f"SSO adapter '{school.sso}' for school '{school.id}' not implemented yet"
+            t("campus.auth.unsupported_sso", sso=school.sso, school=school.id)
         )
     if not school.moodle_base_url or not school.moodle_saml_idp:
-        raise ManualLoginRequired(f"school '{school.id}' missing moodle base_url/saml_idp")
+        raise ManualLoginRequired(t("campus.auth.missing_moodle", school=school.id))
 
     username, password = school_credentials(school.id)
     if not username or not password:
         raise ManualLoginRequired(
-            f"missing credentials for '{school.id}' "
-            f"(set SCHOOL_{school.id.upper().replace('-', '_')}_USERNAME/PASSWORD in .env)"
+            t("campus.auth.missing_credentials", school=school.id,
+              prefix=f"SCHOOL_{school.id.upper().replace('-', '_')}")
         )
 
     from playwright.sync_api import sync_playwright  # lazy
@@ -114,8 +115,7 @@ def login_school(school: School, *, headless: bool = True) -> dict:
             page.wait_for_selector(CERBERE_FIELDS["username"], timeout=15000)
         except Exception as e:
             raise ManualLoginRequired(
-                f"cerbère login form not found for '{school.id}' "
-                f"(2FA / page change?): {e}"
+                t("campus.auth.missing_form", school=school.id, details=str(e))
             )
         page.fill(CERBERE_FIELDS["username"], username)
         page.fill(CERBERE_FIELDS["password"], password)
@@ -150,17 +150,17 @@ def login_school(school: School, *, headless: bool = True) -> dict:
             ws_token = parse_launch_token(resp.headers.get("location", ""))
             if not ws_token:
                 # diagnostic only (no token/secret): helps decide the next step
-                print(f"    debug: launch.php status={resp.status}, "
-                      f"has_location={'location' in resp.headers}")
+                print(t("campus.auth.launch_status", status=resp.status,
+                        has_location='location' in resp.headers))
         except Exception as e:
-            print(f"    debug: launch token capture failed: {e}")
+            print(t("campus.auth.launch_failed", details=str(e)))
 
         # 4) authenticate the SynapseS service (separate Shibboleth WAYF)
         if school.synapses_base_url and school.synapses_saml_idp:
             try:
                 _login_synapses(page, school.synapses_base_url, school.synapses_saml_idp)
             except Exception as e:
-                print(f"    debug: synapses login skipped: {e}")
+                print(t("campus.auth.synapses_skipped", details=str(e)))
 
         cookies = _collect_cookies(context)
         context.close()

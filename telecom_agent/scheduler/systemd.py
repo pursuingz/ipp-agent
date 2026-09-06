@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from telecom_agent.paths import DATA_DIR, LOG_DIR
+from telecom_agent.i18n import t
 
 _SYSTEMD_USER_DIR = Path.home() / ".config" / "systemd" / "user"
 
@@ -176,7 +177,7 @@ def install(
 ) -> dict:
     """安装 systemd 用户服务。"""
     if sys.platform != "linux" and not sys.platform.startswith("linux"):
-        raise RuntimeError("systemd 安装仅支持 Linux。")
+        raise RuntimeError(t("runtime.platform_only", service="systemd", platform="Linux"))
 
     _SYSTEMD_USER_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -260,7 +261,7 @@ def install(
         "python_executable": py,
         "unit_dir": str(_SYSTEMD_USER_DIR),
         "services": written,
-        "note": "使用 'systemctl --user status telecom-agent-*' 查看服务状态。",
+        "note": t("runtime.systemd_note"),
     }
 
 

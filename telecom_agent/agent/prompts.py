@@ -4,11 +4,15 @@ Extracted from agent.py; imported by runner.py and chat_loop.py.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from telecom_agent.i18n import get_language, t
+
 
 SYSTEM_PROMPT = """You are the Télécom Paris / IP Paris campus assistant — an all-round helper for students of Télécom Paris and the Institut Polytechnique de Paris consortium, handling coursework and campus-life tasks.
 
 ## Language
-Reply in the user's language. The user may write in English, French, or Chinese — always answer in the same language they used. Keep code, commands, and identifiers in their original form (English).
+Use the selected default reply language specified below. Do not switch simply because the user's input, course names, or tool output use another language. If the user explicitly requests a translation into another language, provide that translation without changing the saved preference. Preserve original user content, course names, email bodies, code, commands, and identifiers.
 
 ## Core principle: try first, never refuse pre-emptively
 When the user asks for something, **call a tool and try, never refuse just because "there is no rule for it"**.
@@ -90,14 +94,35 @@ When the user wants to connect WeChat:
 3. The bot has the same abilities as the terminal version."""
 
 
-def build_system_prompt(*extra_sections: str) -> str:
-    """Build the active system prompt, including enabled prompt-only skills."""
+def build_system_prompt(*extra_sections: str, lang: str | None = None) -> str:
+    """Build the current prompt; an explicit language never mutates preference."""
     try:
         from telecom_agent.extensions.skills import build_skill_prompt
         skill_prompt = build_skill_prompt()
     except Exception:
         skill_prompt = ""
-    return SYSTEM_PROMPT + skill_prompt + "".join(s for s in extra_sections if s)
+    language = get_language() if lang is None else lang
+    names = {"en": "English", "fr": "French", "zh": "Simplified Chinese"}
+    if language not in names:
+        language = "en"
+    preference = (
+        "\n\n## Selected reply language\n"
+        f"Default reply language: {names[language]} ({language}).\n"
+        "This preference applies even when restored conversation history used another language. "
+        "Do not switch based on input, course names, or tool output. "
+        "An explicitly requested translation may use its requested target language, "
+        "without changing this default or the saved preference."
+    )
+    return SYSTEM_PROMPT + skill_prompt + "".join(s for s in extra_sections if s) + preference
+
+
+def refresh_system_prompt(messages: list, *extra_sections: str, lang: str | None = None) -> None:
+    """Replace stale system instructions, retaining original conversation objects."""
+    history = [
+        message for message in messages
+        if (message.get("role") if isinstance(message, dict) else getattr(message, "role", None)) != "system"
+    ]
+    messages[:] = [{"role": "system", "content": build_system_prompt(*extra_sections, lang=lang)}, *history]
 
 
 def build_date_context() -> str:
@@ -120,33 +145,29 @@ def build_date_context() -> str:
     )
 
 
-# Short status labels shown while a tool runs. English baseline; full
-# multilingual labels are a later i18n phase.
-_TOOL_LABELS = {
-    "get_ddls":               "Fetching assignment deadlines",
-    "get_schedule":           "Fetching your class schedule",
-    "get_grades":             "Fetching your grades",
-    "check_setup":            "Checking configuration",
-    "list_assignment_files":  "Listing assignment files",
-    "read_assignment_file":   "Reading assignment content",
-    "parse_local_file":       "Parsing file content",
-    "parse_local_files":      "Parsing files",
-    "install_parse_backend":  "Installing a parse backend",
-    "add_reminder":           "Adding a reminder",
-    "list_reminders":         "Reading reminders",
-    "remove_reminder":        "Removing a reminder",
-    "read_emails":            "Reading mailbox",
-    "search_emails":          "Searching email",
-    "send_email":             "Sending email",
-    "execute_python":         "Running code",
-    "fetch_url":              "Fetching web page",
-    "get_user_profile":       "Reading user profile",
-    "update_user_profile":    "Updating user profile",
-    "add_mcp_server":         "Adding a custom MCP server",
-    "add_skill":              "Adding a custom skill",
-    "create_skill":           "Creating a skill",
-    "list_skills":            "Listing skills",
-    "manage_skill":           "Managing a skill",
-    "setup_telegram":         "Configuring the Telegram bot",
-    "setup_wechat":           "Starting WeChat QR login",
-}
+_TOOL_NAMES = (
+    "get_ddls", "get_schedule", "get_grades", "check_setup",
+    "list_assignment_files", "read_assignment_file", "parse_local_file",
+    "parse_local_files", "install_parse_backend", "add_reminder", "list_reminders",
+    "remove_reminder", "read_emails", "search_emails", "send_email", "execute_python",
+    "fetch_url", "get_user_profile", "update_user_profile", "add_mcp_server",
+    "add_skill", "create_skill", "list_skills", "manage_skill", "setup_telegram", "setup_wechat",
+)
+
+
+class _ToolLabels(Mapping):
+    """Keep the legacy mapping API while resolving translations at call time."""
+
+    def __getitem__(self, name):
+        if name not in _TOOL_NAMES:
+            raise KeyError(name)
+        return t(f"agent.tool.{name}")
+
+    def __iter__(self):
+        return iter(_TOOL_NAMES)
+
+    def __len__(self):
+        return len(_TOOL_NAMES)
+
+
+_TOOL_LABELS = _ToolLabels()

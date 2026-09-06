@@ -32,6 +32,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from telecom_agent.paths import CONFIG_PATH
+from telecom_agent.config import ConfigStore
+from telecom_agent.i18n import t
 
 import telebot
 import agent
@@ -39,14 +41,16 @@ import agent
 # ── 配置加载 ──────────────────────────────────────────────────────────────────
 
 def _load_cfg() -> dict:
-    return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    store = ConfigStore()
+    store.reload_if_changed()
+    return store.raw()
 
 cfg         = _load_cfg()
 BOT_TOKEN   = cfg.get("telegram_token", "")
 ALLOWED_IDS = set(int(x) for x in cfg.get("telegram_allowed_ids", []))
 
 if not BOT_TOKEN:
-    print("❌ config.json 中未设置 telegram_token，请先运行 setup_config.py")
+    print(t("bots.telegram.missing_token"))
     sys.exit(1)
 
 bot = telebot.TeleBot(BOT_TOKEN)
@@ -70,20 +74,17 @@ def _get_session(chat_id: int) -> dict:
 
 
 _TG_CTX = (
-    "\n\n## 当前运行环境：Telegram Bot\n"
-    "你正在通过 Telegram Bot 与用户交互，以下规则适用：\n"
-    "- 当你调用 download_assignments 下载文件后，文件会**自动通过 Telegram 发送给用户**，无需告知用户本地路径或让用户手动打开目录。\n"
-    "- 不要在回复中出现本地文件路径、`open` 命令或任何要求用户在终端操作的指令。\n"
-    "- 下载完成后，直接告知用户「文件已发送」即可，不要描述本地路径。\n"
-    "- 不要说「我无法在对话中传输二进制文件」——在 Telegram 环境下你完全可以发送文件。\n"
+    "\n\n## Runtime: Telegram Bot\n"
+    "- Files returned by download_assignments are sent to the user automatically. "
+    "Do not ask the user to open local paths; report that the files were sent.\n"
+    "- Python execution is unavailable here: only the local host terminal can approve exact code.\n"
+    "- Campus authentication still requires the user to run telecom-agent login in their terminal.\n"
 )
 
 
 def _init_messages(sess: dict) -> None:
-    """首次对话时注入 system prompt；后续每轮由 _capture_turn 刷新时间。"""
-    if sess["messages"]:
-        return
-    sess["messages"].append({"role": "system", "content": agent.SYSTEM_PROMPT + agent.build_date_context() + _TG_CTX})
+    """Refresh language and time, including sessions restored from old history."""
+    agent.refresh_system_prompt(sess["messages"], agent.build_date_context(), _TG_CTX)
 
 
 # ── 输出捕获 ──────────────────────────────────────────────────────────────────
@@ -98,9 +99,7 @@ def _capture_turn(sess: dict, user_text: str, on_tool_result=None) -> str:
     on_tool_result: 可选回调 (tool_name, fn_args, result_str) -> None
     """
     _init_messages(sess)
-    # 每轮刷新 system prompt 中的时间，避免长会话里时间过期
-    if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context() + _TG_CTX
+    turn_start = len(sess["messages"])
     sess["messages"].append({"role": "user", "content": user_text})
 
     buf = io.StringIO()
@@ -115,26 +114,7 @@ def _capture_turn(sess: dict, user_text: str, on_tool_result=None) -> str:
     finally:
         sys.stdout = old_stdout
 
-    raw = buf.getvalue()
-    # 去除 ANSI 转义码
-    clean = _ANSI_RE.sub("", raw)
-    # 找到最后一个 "Agent: " 标记（spinner 输出在它之前）
-    marker = "Agent: "
-    idx = clean.rfind(marker)
-    if idx == -1:
-        # 没有找到，可能全是工具调用后无文本回复
-        # 尝试从消息历史里取最后一条 assistant 消息
-        for m in reversed(sess["messages"]):
-            if m.get("role") == "assistant":
-                content = m.get("content", "")
-                if isinstance(content, str):
-                    return content.strip() or "(已完成)"
-                elif isinstance(content, list):
-                    texts = [b.get("text", "") for b in content if b.get("type") == "text"]
-                    return "\n".join(texts).strip() or "(已完成)"
-        return "(已完成)"
-
-    return clean[idx + len(marker):].strip()
+    return agent.get_turn_reply(sess["messages"], turn_start)
 
 
 # ── 流式推进（带工具进度回调） ──────────────────────────────────────────────
@@ -153,8 +133,6 @@ def _streamed_turn(sess: dict, user_text: str, on_progress, on_tool_result=None)
     import json as _json
 
     _init_messages(sess)
-    if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context() + _TG_CTX
     sess["messages"].append({"role": "user", "content": user_text})
 
     client = sess["client_box"][0]
@@ -407,16 +385,16 @@ def _try_quick_intent(user_text: str) -> tuple[str, str] | None:
             if intent == "schedule_today":
                 # tool_get_schedule expects ISO date or ""=today (no zh keywords).
                 raw = agent.run_tool("get_schedule", {"query_type": "day", "date": ""})
-                return ("今日课表", _format_schedule_for_telegram(raw, "今天"))
+                return (t("bots.schedule.today"), _format_schedule_for_telegram(raw, t("bots.today")))
             if intent == "schedule_tomorrow":
                 import datetime as _d
                 from telecom_agent.campus.synapses import PARIS_TZ
                 _tmr = (_d.datetime.now(PARIS_TZ).date() + _d.timedelta(days=1)).isoformat()
                 raw = agent.run_tool("get_schedule", {"query_type": "day", "date": _tmr})
-                return ("明日课表", _format_schedule_for_telegram(raw, "明天"))
+                return (t("bots.schedule.tomorrow"), _format_schedule_for_telegram(raw, t("bots.tomorrow")))
             if intent == "list_reminders":
                 raw = agent.run_tool("list_reminders", {})
-                return ("提醒事项", _format_reminders_for_telegram(raw))
+                return (t("bots.reminders.label"), _format_reminders_for_telegram(raw))
         except Exception:
             return None  # 工具失败时退回到 LLM
     return None
@@ -432,29 +410,29 @@ def _format_ddls_for_telegram(raw_json: str) -> str:
     try:
         data = json.loads(raw_json)
     except Exception:
-        return "❌ 获取 DDL 失败，请重试。"
+        return t("bots.ddl.failed")
     total = len(data.get("ddls") or [])
     ddls = [d for d in (data.get("ddls") or []) if not d.get("submitted")]
     if not ddls:
-        return "🎉 <b>没有未完成的 DDL</b>，可以放心休息了。"
+        return t("bots.ddl.empty")
     from telecom_agent.campus.synapses import PARIS_TZ
     now = _dt.datetime.now(PARIS_TZ).replace(tzinfo=None)
-    lines = ["📋 <b>未完成 DDL</b>\n"]
+    lines = [t("bots.ddl.title")]
     for d in ddls[:30]:
         school = (d.get("school") or "").strip()
         course = (d.get("course") or "").strip()
-        name = (d.get("name") or "未命名作业").strip()
+        name = (d.get("name") or t("bots.ddl.unnamed")).strip()
         due = d.get("due") or ""
         left = ""
         try:
             due_dt = _dt.datetime.strptime(due, "%Y-%m-%d %H:%M")
             hours = (due_dt - now).total_seconds() / 3600
             if hours < 0:
-                left = "已逾期"
+                left = t("bots.ddl.overdue")
             elif hours < 24:
-                left = f"还剩 <b>{int(hours)} 小时</b>"
+                left = t("bots.ddl.hours_left", count=int(hours))
             else:
-                left = f"还剩 {int(hours / 24)} 天"
+                left = t("bots.ddl.days_left", count=int(hours / 24))
         except Exception:
             left = ""
         lines.append(f"• <b>{name}</b>")
@@ -464,7 +442,7 @@ def _format_ddls_for_telegram(raw_json: str) -> str:
         tail = f"  📅 {due}" + (f" · {left}" if left else "")
         lines.append(tail.rstrip())
     if total > 30:
-        lines.append(f"\n…共 {total} 项，仅显示前 30 项。")
+        lines.append(t("bots.truncated", count=total, limit=30))
     return "\n".join(lines)
 
 
@@ -477,15 +455,15 @@ def _format_schedule_for_telegram(raw_json: str, label: str) -> str:
     try:
         data = json.loads(raw_json)
     except Exception:
-        return "❌ 获取课表失败。"
+        return t("bots.schedule.failed")
     if data.get("error"):
-        return f"❌ {data['error']}"
+        return t("bots.error", error=data["error"])
     events = data.get("events") or []
     if not events:
-        return f"📭 <b>{label}没有课</b>。"
-    lines = [f"📅 <b>{label}的课</b>\n"]
+        return t("bots.schedule.empty", label=label)
+    lines = [t("bots.schedule.title", label=label)]
     for e in events:
-        name = e.get("course") or "未知课程"
+        name = e.get("course") or t("bots.schedule.unknown_course")
         start = e.get("start") or ""
         end = e.get("end") or ""
         start_hm = start.split(" ")[-1] if start else ""
@@ -503,11 +481,11 @@ def _format_reminders_for_telegram(raw_json: str) -> str:
     try:
         data = json.loads(raw_json)
     except Exception:
-        return "❌ 获取提醒事项失败。"
+        return t("bots.reminders.failed")
     reminders = data.get("reminders") or []
     if not reminders:
-        return "📭 没有提醒事项。"
-    lines = ["📌 <b>提醒事项</b>\n"]
+        return t("bots.reminders.empty")
+    lines = [t("bots.reminders.title")]
     for r in reminders[:30]:
         title = (r.get("title") or "").strip()
         start = r.get("start") or ""
@@ -523,7 +501,7 @@ def _format_reminders_for_telegram(raw_json: str) -> str:
 # ── Markdown → Telegram HTML 转换 ────────────────────────────────────────────
 
 def _latex_to_unicode(text: str) -> str:
-    """
+    r"""
     将 LaTeX 数学公式转换为可读的 Unicode 文本。
     处理行内公式 \(...\) 和块级公式 \[...\] 及 $$...$$。
     """
@@ -690,15 +668,12 @@ def _is_authorized(chat_id: int, message) -> bool:
     if not ALLOWED_IDS:
         bot.reply_to(
             message,
-            f"⚠️ 白名单未配置。\n\n"
-            f"你的 chat_id 是：<code>{chat_id}</code>\n\n"
-            f"请将此 ID 添加到 config.json 的 <code>telegram_allowed_ids</code> 列表中，"
-            f"然后重启 bot。",
+            t("bots.telegram.no_allowlist", chat_id=chat_id),
             parse_mode="HTML",
         )
         return False
     if chat_id not in ALLOWED_IDS:
-        bot.reply_to(message, f"⛔ 未授权访问（chat_id: {chat_id}）")
+        bot.reply_to(message, t("bots.telegram.unauthorized", chat_id=chat_id))
         return False
     return True
 
@@ -710,19 +685,12 @@ def cmd_start(msg):
     chat_id = msg.chat.id
     if not _is_authorized(chat_id, msg):
         return
-    bot.reply_to(msg, (
-        "🤖 <b>Telecom Agent</b>\n\n"
-        "直接发消息开始对话。\n\n"
-        "<b>命令：</b>\n"
-        "/reset — 重置对话历史\n"
-        "/reminders — 查看提醒事项\n"
-        "/id — 显示你的 chat_id"
-    ), parse_mode="HTML")
+    bot.reply_to(msg, t("bots.telegram.help"), parse_mode="HTML")
 
 
 @bot.message_handler(commands=["id"])
 def cmd_id(msg):
-    bot.reply_to(msg, f"你的 chat_id：<code>{msg.chat.id}</code>", parse_mode="HTML")
+    bot.reply_to(msg, t("bots.telegram.id", chat_id=msg.chat.id), parse_mode="HTML")
 
 
 @bot.message_handler(commands=["reset"])
@@ -730,7 +698,7 @@ def cmd_reset(msg):
     if not _is_authorized(msg.chat.id, msg):
         return
     _sessions.pop(msg.chat.id, None)
-    bot.reply_to(msg, "✅ 对话历史已清空。")
+    bot.reply_to(msg, t("bots.reset"))
 
 
 @bot.message_handler(commands=["reminders"])
@@ -742,15 +710,15 @@ def cmd_reminders(msg):
     expired = result.get("expired", [])
     lines   = [f"🕐 {result['current_time']}\n"]
     if active:
-        lines.append(f"📌 <b>待提醒（{len(active)}条）</b>")
+        lines.append(t("bots.reminders.active", count=len(active)))
         for r in active:
             end  = f" → {r['end'][:16]}" if r.get("end") else ""
             note = f"\n   <i>{r['note']}</i>" if r.get("note") else ""
             lines.append(f"• [{r['id']}] {r['title']}  {r['start'][:16]}{end}{note}")
     else:
-        lines.append("📌 暂无待提醒事项")
+        lines.append(t("bots.reminders.no_active"))
     if expired:
-        lines.append(f"\n✅ <b>已过期（{len(expired)}条）</b>")
+        lines.append(t("bots.reminders.expired", count=len(expired)))
         for r in expired:
             lines.append(f"• [{r['id']}] {r['title']}")
     bot.reply_to(msg, "\n".join(lines), parse_mode="HTML")
@@ -788,8 +756,7 @@ def _capture_turn_multimodal(sess: dict, content: list) -> str:
       [{"type": "text", "text": "..."}, {"type": "image_url", "image_url": {"url": "data:..."}}]
     """
     _init_messages(sess)
-    if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context() + _TG_CTX
+    turn_start = len(sess["messages"])
     sess["messages"].append({"role": "user", "content": content})
 
     buf = io.StringIO()
@@ -804,27 +771,14 @@ def _capture_turn_multimodal(sess: dict, content: list) -> str:
     finally:
         sys.stdout = old_stdout
 
-    raw   = buf.getvalue()
-    clean = _ANSI_RE.sub("", raw)
-    marker = "Agent: "
-    idx = clean.rfind(marker)
-    if idx == -1:
-        for m in reversed(sess["messages"]):
-            if m.get("role") == "assistant":
-                c = m.get("content", "")
-                if isinstance(c, str):
-                    return c.strip() or "(已完成)"
-                elif isinstance(c, list):
-                    return "\n".join(b.get("text", "") for b in c if b.get("type") == "text").strip() or "(已完成)"
-        return "(已完成)"
-    return clean[idx + len(marker):].strip()
+    return agent.get_turn_reply(sess["messages"], turn_start)
 
 
 def _run_with_typing(chat_id: int, lock, fn):
     """在 typing 动作下运行 fn()，统一处理异常并发送结果。"""
     sess = _get_session(chat_id)
     if lock.locked():
-        bot.send_message(chat_id, "⏳ 上一条消息还在处理中，请稍候…")
+        bot.send_message(chat_id, t("bots.busy"))
         return
 
     stop_typing = threading.Event()
@@ -835,7 +789,7 @@ def _run_with_typing(chat_id: int, lock, fn):
         html_reply = _md_to_tg_html(reply)
         _send_chunks(chat_id, html_reply, parse_mode="HTML")
     except Exception as e:
-        bot.send_message(chat_id, f"❌ 出错了：{e}")
+        bot.send_message(chat_id, t("bots.error", error=e))
     finally:
         stop_typing.set()
 
@@ -854,7 +808,7 @@ def handle_document(msg):
 
     lock = _locks.get(chat_id) or _get_session(chat_id) and _locks[chat_id]
     if lock.locked():
-        bot.reply_to(msg, "⏳ 上一条消息还在处理中，请稍候…")
+        bot.reply_to(msg, t("bots.busy"))
         return
 
     bot.send_chat_action(chat_id, "upload_document")
@@ -882,10 +836,7 @@ def handle_document(msg):
                 extracted = (parse_result or {}).get("content", "")
                 if extracted:
                     parser_name = parse_result.get("parser", "unknown")
-                    extra_context = (
-                        f"\n\n以下是文件提取的文字内容供参考（parser={parser_name}）：\n"
-                        f"```\n{extracted[:3000]}\n```"
-                    )
+                    extra_context = t("bots.media.extracted", parser=parser_name, content=extracted[:3000])
                 else:
                     extract_error = (parse_result or {}).get("error", "")
             except Exception as ex:
@@ -893,27 +844,22 @@ def handle_document(msg):
 
             # 3. 构建系统消息，明确告知 agent 文件已就绪、无需再让用户重发
             file_size_kb = local_path.stat().st_size // 1024
-            user_text = (
-                f"[用户通过 Telegram 上传了文件，文件已自动下载到本机]\n"
-                f"  文件名：{filename}\n"
-                f"  本地路径：{local_path}  （此路径真实有效，可直接传给工具使用）\n"
-                f"  文件大小：{file_size_kb} KB"
-            )
+            user_text = t("bots.telegram.file_context", name=filename, path=local_path, size=file_size_kb)
             if extra_context:
                 user_text += extra_context
             elif extract_error:
-                user_text += f"\n\n  （文件文本提取失败：{extract_error}；可用 parse_local_file 或 read_assignment_file 工具重试）"
+                user_text += t("bots.telegram.extract_error", error=extract_error)
             elif suffix == ".pdf":
-                user_text += f"\n\n  （可用 parse_local_file 或 read_assignment_file 工具读取 PDF 内容）"
+                user_text += t("bots.telegram.read_pdf")
 
-            user_text += "\n\n⚠️ 注意：文件已在本机就绪，不要让用户重新发路径或重新上传，直接处理即可。"
-            user_text += f"\n\n用户说：{caption}" if caption else "\n\n（用户未附加说明，请询问需要对这个文件做什么）"
+            user_text += t("bots.telegram.file_ready")
+            user_text += t("bots.media.caption", text=caption) if caption else t("bots.media.ask_file_task")
 
             with lock:
                 reply = _capture_turn(sess, user_text)
             _send_chunks(chat_id, _md_to_tg_html(reply), parse_mode="HTML")
         except Exception as e:
-            bot.send_message(chat_id, f"❌ 文件处理出错：{e}")
+            bot.send_message(chat_id, t("bots.file_error", error=e))
         finally:
             stop_typing.set()
 
@@ -933,7 +879,7 @@ def handle_photo(msg):
     photo   = msg.photo[-1]
     lock = _locks.get(chat_id) or _get_session(chat_id) and _locks[chat_id]
     if lock.locked():
-        bot.reply_to(msg, "⏳ 上一条消息还在处理中，请稍候…")
+        bot.reply_to(msg, t("bots.busy"))
         return
 
     bot.send_chat_action(chat_id, "typing")
@@ -954,7 +900,7 @@ def handle_photo(msg):
                 if caption:
                     content.append({"type": "text", "text": caption})
                 else:
-                    content.append({"type": "text", "text": "（用户发送了一张图片，请描述图片内容或询问用户需要做什么）"})
+                    content.append({"type": "text", "text": t("bots.media.image_prompt")})
                 # Anthropic 与 OpenAI 的图片块格式不同，按当前模型选择
                 if agent._is_anthropic_model(model):
                     content.append({
@@ -974,18 +920,14 @@ def handle_photo(msg):
                     reply = _capture_turn_multimodal(sess, content)
             else:
                 # 不支持视觉的模型：以文本说明代替
-                user_text = (
-                    f"[用户通过 Telegram 发送了一张图片]\n"
-                    f"图片已保存到本地：{local_path}\n"
-                    f"（当前模型 {model} 不支持图片输入，无法直接查看图片内容）"
-                    + (f"\n\n用户说：{caption}" if caption else "\n\n（用户未附加说明）")
-                )
+                user_text = t("bots.telegram.no_vision", path=local_path, model=model)
+                user_text += t("bots.media.caption", text=caption) if caption else t("bots.media.no_caption")
                 with lock:
                     reply = _capture_turn(sess, user_text)
 
             _send_chunks(chat_id, _md_to_tg_html(reply), parse_mode="HTML")
         except Exception as e:
-            bot.send_message(chat_id, f"❌ 图片处理出错：{e}")
+            bot.send_message(chat_id, t("bots.image_error", error=e))
         finally:
             stop_typing.set()
 
@@ -1003,14 +945,14 @@ def handle_text(msg):
     if not _is_authorized(chat_id, msg):
         return
     if not msg.text:
-        bot.reply_to(msg, "暂不支持该类型消息，请发送文字、图片或文件（PDF）。")
+        bot.reply_to(msg, t("bots.telegram.unsupported_message"))
         return
 
     sess = _get_session(chat_id)
     lock = _locks[chat_id]
 
     if lock.locked():
-        bot.reply_to(msg, "⏳ 上一条消息还在处理中，请稍候…")
+        bot.reply_to(msg, t("bots.busy"))
         return
 
     user_text = msg.text.strip()
@@ -1023,7 +965,7 @@ def handle_text(msg):
             bot.send_chat_action(chat_id, "typing")
             _send_chunks(chat_id, html_reply, parse_mode="HTML")
         except Exception as e:
-            bot.send_message(chat_id, f"❌ 出错了：{e}")
+            bot.send_message(chat_id, t("bots.error", error=e))
         return
 
     bot.send_chat_action(chat_id, "typing")
@@ -1032,7 +974,7 @@ def handle_text(msg):
         # 进度状态消息：用 edit_message_text 反复更新
         progress_msg = None
         try:
-            progress_msg = bot.send_message(chat_id, "⏳ 正在思考…")
+            progress_msg = bot.send_message(chat_id, t("bots.thinking"))
         except Exception:
             progress_msg = None
 
@@ -1049,7 +991,7 @@ def handle_text(msg):
             if not force and (now - last_edit_at[0] < EDIT_THROTTLE_SEC):
                 return
             last_edit_at[0] = now
-            text = "\n".join(progress_lines) or "⏳ 正在思考…"
+            text = "\n".join(progress_lines) or t("bots.thinking")
             try:
                 bot.edit_message_text(
                     chat_id=chat_id,
@@ -1070,10 +1012,10 @@ def handle_text(msg):
                     label = agent._TOOL_LABELS.get(payload["name"], payload["name"])
                     elapsed = payload.get("elapsed_ms", 0)
                     sec = elapsed / 1000
-                    progress_lines[-1] = f"✅ {label}（{sec:.1f}s）"
+                    progress_lines[-1] = t("bots.tool_completed", label=label, seconds=sec)
                     _edit_progress(force=True)
             elif event_type == "first_token":
-                progress_lines.append("💬 开始生成回复…")
+                progress_lines.append(t("bots.generating"))
                 _edit_progress(force=True)
 
         def on_tool_result(tool_name: str, fn_args: dict, result_str: str):
@@ -1098,12 +1040,12 @@ def handle_text(msg):
                         with p.open("rb") as fh:
                             bot.send_document(chat_id, fh, visible_file_name=p.name)
                     except Exception as e:
-                        bot.send_message(chat_id, f"⚠️ 发送文件 {p.name} 失败：{e}")
+                        bot.send_message(chat_id, t("bots.telegram.send_file_error", name=p.name, error=e))
 
         try:
             with lock:
                 reply = _streamed_turn(sess, user_text, on_progress, on_tool_result)
-            html_reply = _md_to_tg_html(reply) if reply else "(已完成)"
+            html_reply = _md_to_tg_html(reply) if reply else t("bots.done")
             # 删除进度消息，发送最终回复（避免长留闪烁信息）
             if progress_msg is not None:
                 try:
@@ -1117,7 +1059,7 @@ def handle_text(msg):
                     bot.delete_message(chat_id, progress_msg.message_id)
             except Exception:
                 pass
-            bot.send_message(chat_id, f"❌ 出错了：{e}")
+            bot.send_message(chat_id, t("bots.error", error=e))
 
     threading.Thread(target=run, daemon=True).start()
 
@@ -1140,7 +1082,7 @@ def send_reminder_via_telegram(title: str, subtitle: str, body: str) -> None:
         try:
             _bot.send_message(uid, text, parse_mode="HTML")
         except Exception as e:
-            print(f"[WARN] Telegram 推送失败 uid={uid}: {e}")
+            print(t("bots.telegram.push_error", user_id=uid, error=e))
 
 
 # ── 入口 ──────────────────────────────────────────────────────────────────────
@@ -1159,45 +1101,42 @@ def _wait_for_network(max_wait: int = 120, interval: int = 5) -> "telebot.types.
         except Exception as e:
             remaining = deadline - _time.monotonic()
             if remaining <= 0:
-                print(f"❌ 网络等待超时（{max_wait}s），最后一次错误：{e}")
+                print(t("bots.telegram.network_timeout", seconds=max_wait, error=e))
                 raise
             wait = min(interval, remaining)
-            print(f"[WARN] 第 {attempt} 次连接失败（网络未就绪？），{wait:.0f}s 后重试：{e}")
+            print(t("bots.telegram.network_retry", attempt=attempt, seconds=wait, error=e))
             _time.sleep(wait)
 
 
 if __name__ == "__main__":
     if "--test" in sys.argv:
         me = bot.get_me()
-        print(f"✅ Bot 连通正常：@{me.username}（{me.first_name}）")
-        print(f"   白名单：{ALLOWED_IDS or '(未设置，任何人发消息都会看到提示)'}")
+        print(t("bots.telegram.connected", username=me.username, name=me.first_name))
+        print(t("bots.telegram.allowlist", ids=ALLOWED_IDS or t("bots.telegram.allowlist_unset")))
         sys.exit(0)
 
     me = _wait_for_network()
-    print(f"✅ @{me.username} 已启动")
-    print(f"   白名单：{ALLOWED_IDS or '(未设置)'}")
+    print(t("bots.telegram.started", username=me.username))
+    print(t("bots.telegram.allowlist", ids=ALLOWED_IDS or t("bots.telegram.allowlist_unset")))
 
     # ── 启动上线通知 ──────────────────────────────────────────────────────────
     if ALLOWED_IDS:
         startup_time = _dt.datetime.now().strftime("%H:%M")
-        startup_text = (
-            f"✅ <b>Telecom Agent 已上线</b>  {startup_time}\n"
-            f"直接发消息开始对话，或输入 /help 查看命令。"
-        )
+        startup_text = t("bots.telegram.online", time=startup_time)
         for _uid in ALLOWED_IDS:
             try:
                 bot.send_message(_uid, startup_text, parse_mode="HTML")
             except Exception as _e:
-                print(f"[WARN] 上线通知发送失败 uid={_uid}: {_e}")
+                print(t("bots.telegram.startup_error", user_id=_uid, error=_e))
 
     # 向 Telegram 服务器注册命令列表，用户输入 / 时会弹出自动补全菜单
     from telebot.types import BotCommand
     bot.set_my_commands([
-        BotCommand("reminders",    "📌 查看提醒事项列表"),
-        BotCommand("reset",        "🔄 重置对话历史"),
-        BotCommand("id",           "🔑 显示我的 chat_id"),
-        BotCommand("help",         "❓ 帮助与命令列表"),
+        BotCommand("reminders", t("bots.command.reminders")),
+        BotCommand("reset", t("bots.command.reset")),
+        BotCommand("id", t("bots.command.id")),
+        BotCommand("help", t("bots.command.help")),
     ])
-    print("   已注册 4 条命令")
-    print(f"   等待消息… （Ctrl+C 停止）")
+    print(t("bots.telegram.commands_registered", count=4))
+    print(t("bots.waiting"))
     bot.infinity_polling(timeout=30, long_polling_timeout=30)

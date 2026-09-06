@@ -18,9 +18,10 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from telecom_agent.config import ConfigStore
+from telecom_agent.i18n import SUPPORTED_LANGUAGES, get_catalog, get_language, language_context, save_language, t
 from telecom_agent.paths import (
     ENV_PATH, CONFIG_PATH, AGENT_CONFIG_PATH, atomic_write_json, read_json_safe,
 )
@@ -31,7 +32,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 PRESETS = {
     "deepseek": {
-        "label": "DeepSeek 官方",
+        "label": "DeepSeek",
         "base_url": "https://api.deepseek.com",
         "model": "deepseek-chat",
         "env_key": "DEEPSEEK_API_KEY",
@@ -49,7 +50,7 @@ PRESETS = {
         "env_key": "ANTHROPIC_API_KEY",
     },
     "custom": {
-        "label": "自定义",
+        "label": "Custom",
         "base_url": "",
         "model": "",
         "env_key": "OPENAI_API_KEY",
@@ -229,7 +230,7 @@ def _get_status() -> dict:
     }
 
 
-def _get_config_values() -> dict:
+def _get_config_values(lang: str | None = None) -> dict:
     """返回当前配置值（API Key 脱敏）。"""
     env = _read_env()
     cfg = _read_config()
@@ -237,8 +238,11 @@ def _get_config_values() -> dict:
 
     llm = _resolve_llm_config(agent_cfg, env)
     raw_key = llm["api_key"]
+    lang = lang or get_language()
 
     return {
+        "language": lang,
+        "language_selected": bool(cfg.get("language_selected", False)),
         "provider": llm["provider"],
         "api_key_masked": _mask(raw_key),
         "api_key_set": bool(raw_key),
@@ -254,13 +258,15 @@ def _get_config_values() -> dict:
         "wechat_set": bool(cfg.get("wechat_bot_token")),
         "telegram_enabled": bool(cfg.get("telegram_enabled", True)),
         "wechat_enabled": bool(cfg.get("wechat_enabled", True)),
-        "presets": PRESETS,
+        "presets": {name: {**preset, "label": t(f"web.provider.{name}", lang=lang)}
+                    for name, preset in PRESETS.items()},
     }
 
 
 # ── 聊天会话（内存，单用户） ────────────────────────────────────────────────────
 
 _chat_history: list[dict] = []   # [{role, content}, ...]
+_chat_history_lock = threading.Lock()
 
 
 def _get_chat_client():
@@ -274,7 +280,7 @@ def _get_chat_client():
     model = llm["model"]
     api_key = llm["api_key"]
     if not api_key or not model:
-        raise ValueError("请先配置当前提供商的 API Key 和模型。")
+        raise ValueError(t("web.error.client_config"))
 
     if llm["provider"] == "anthropic" or model.startswith("claude"):
         from anthropic import Anthropic
@@ -291,7 +297,7 @@ def _get_chat_client():
         return client, model, "openai"
 
 
-def _stream_chat(user_message: str):
+def _stream_chat(user_message: str, lang: str | None = None):
     """生成器：将 user_message 发给 LLM，支持完整 tool_use 循环，以 SSE 格式 yield 数据行。
     事件类型：
       {token: "..."} — 正文增量
@@ -300,28 +306,31 @@ def _stream_chat(user_message: str):
       {error: "..."} — 错误
       [DONE] — 结束
     """
-    import datetime as _dt
     global _chat_history
+    lang = lang or get_language()
 
     # 延迟导入 agent 模块（避免循环依赖 + 启动时间）
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
     import agent as _agent
 
-    if not _chat_history:
-        _now = _dt.datetime.now()
-        _date_ctx = (
-            f"\n\n## 当前时间\n"
-            f"现在：{_now.strftime('%Y年%m月%d日 %H:%M')}，星期{'一二三四五六日'[_now.weekday()]}。"
-        )
-        _chat_history.append({"role": "system", "content": _agent.SYSTEM_PROMPT + _date_ctx})
-
-    _chat_history.append({"role": "user", "content": user_message})
+    system = {"role": "system", "content": _agent.build_system_prompt(_agent.build_date_context(), lang=lang)}
+    # Snapshot before client creation/streaming can yield to another request.
+    # The prompt in this snapshot belongs only to the current request.
+    user_entry = {"role": "user", "content": user_message}
+    with _chat_history_lock:
+        if _chat_history and _chat_history[0]["role"] == "system":
+            _chat_history[0] = system
+        else:
+            _chat_history.insert(0, system)
+        _chat_history.append(user_entry)
+        request_history = [dict(message) for message in _chat_history]
 
     try:
         client, model, proto = _get_chat_client()
-    except Exception as exc:
-        _chat_history.pop()
-        yield f"data: {json.dumps({'error': f'创建客户端失败：{exc}'}, ensure_ascii=False)}\n\n"
+    except Exception:
+        with _chat_history_lock:
+            _chat_history[:] = [message for message in _chat_history if message is not user_entry]
+        yield f"data: {json.dumps(_error('web.error.client_config', lang), ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
         return
 
@@ -332,26 +341,28 @@ def _stream_chat(user_message: str):
 
     try:
         if proto == "anthropic":
-            yield from _stream_chat_anthropic(client, model, _agent, MAX_TOOL_ROUNDS, _sse)
+            yield from _stream_chat_anthropic(client, model, _agent, MAX_TOOL_ROUNDS, _sse, lang, request_history)
         else:
-            yield from _stream_chat_openai(client, model, _agent, MAX_TOOL_ROUNDS, _sse)
-    except Exception as exc:
-        yield _sse({"error": str(exc)})
+            yield from _stream_chat_openai(client, model, _agent, MAX_TOOL_ROUNDS, _sse, lang, request_history)
+    except Exception:
+        yield _sse(_error("web.error.chat_failed", lang))
 
     yield "data: [DONE]\n\n"
 
 
-def _stream_chat_anthropic(client, model, _agent, max_rounds, _sse):
+def _stream_chat_anthropic(client, model, _agent, max_rounds, _sse, lang=None, request_history=None):
     """Anthropic Messages API 流式 + tool_use 循环。"""
     global _chat_history
 
     system_msg = ""
-    for m in _chat_history:
+    history = request_history if request_history is not None else list(_chat_history)
+    for m in history:
         if m["role"] == "system":
             system_msg = m["content"]
             break
-    api_msgs = [m for m in _chat_history if m["role"] != "system"]
-    tools = _agent._anthropic_tools()
+    api_msgs = [m for m in history if m["role"] != "system"]
+    with language_context(lang):
+        tools = _agent._anthropic_tools()
 
     for _round in range(max_rounds):
         full_text = ""
@@ -396,7 +407,7 @@ def _stream_chat_anthropic(client, model, _agent, max_rounds, _sse):
         except Exception as exc:
             if _chat_history and _chat_history[-1]["role"] == "user":
                 _chat_history.pop()
-            yield _sse({"error": str(exc)})
+            yield _sse(_error("web.error.chat_failed", lang))
             return
 
         # 解析 tool_use input
@@ -422,7 +433,8 @@ def _stream_chat_anthropic(client, model, _agent, max_rounds, _sse):
             fn_name = b["name"]
             fn_args = b["input"] if isinstance(b["input"], dict) else {}
             yield _sse({"tool_start": {"name": fn_name, "input": fn_args}})
-            result = _agent.run_tool(fn_name, fn_args)
+            with language_context(lang):
+                result = _agent.run_tool(fn_name, fn_args)
             result_preview = result[:500] if len(result) > 500 else result
             yield _sse({"tool_end": {"name": fn_name, "result": result_preview}})
             tool_results.append({"type": "tool_result", "tool_use_id": b["id"], "content": result})
@@ -445,15 +457,15 @@ def _stream_chat_anthropic(client, model, _agent, max_rounds, _sse):
                         yield _sse({"token": delta.text})
         _chat_history.append({"role": "assistant", "content": fb_text or full_text})
     except Exception as exc:
-        yield _sse({"error": str(exc)})
+        yield _sse(_error("web.error.chat_failed", lang))
         _chat_history.append({"role": "assistant", "content": full_text})
 
 
-def _stream_chat_openai(client, model, _agent, max_rounds, _sse):
+def _stream_chat_openai(client, model, _agent, max_rounds, _sse, lang=None, request_history=None):
     """OpenAI Chat Completions 流式 + tool_calls 循环。"""
     global _chat_history
 
-    messages = list(_chat_history)
+    messages = list(request_history if request_history is not None else _chat_history)
 
     for _round in range(max_rounds):
         full_text = ""
@@ -490,7 +502,7 @@ def _stream_chat_openai(client, model, _agent, max_rounds, _sse):
         except Exception as exc:
             if _chat_history and _chat_history[-1]["role"] == "user":
                 _chat_history.pop()
-            yield _sse({"error": str(exc)})
+            yield _sse(_error("web.error.chat_failed", lang))
             return
 
         if not tool_calls_map:
@@ -520,7 +532,8 @@ def _stream_chat_openai(client, model, _agent, max_rounds, _sse):
             fn_name = tc.function.name
             fn_args = json.loads(tc.function.arguments or "{}")
             yield _sse({"tool_start": {"name": fn_name, "input": fn_args}})
-            result = _agent.run_tool(fn_name, fn_args)
+            with language_context(lang):
+                result = _agent.run_tool(fn_name, fn_args)
             result_preview = result[:500] if len(result) > 500 else result
             yield _sse({"tool_end": {"name": fn_name, "result": result_preview}})
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
@@ -543,23 +556,28 @@ def _stream_chat_openai(client, model, _agent, max_rounds, _sse):
                 yield _sse({"token": d.content})
         _chat_history.append({"role": "assistant", "content": fb_text or full_text})
     except Exception as exc:
-        yield _sse({"error": str(exc)})
+        yield _sse(_error("web.error.chat_failed", lang))
         _chat_history.append({"role": "assistant", "content": full_text})
 
 
-def _test_api(api_key: str, base_url: str, model: str) -> dict:
+def _error(key: str, lang: str | None = None, **values) -> dict:
+    return {"ok": False, "error": t(key, lang=lang, **values),
+            "error_key": key, "error_values": values}
+
+
+def _test_api(api_key: str, base_url: str, model: str, lang: str | None = None) -> dict:
     """发送一条测试消息，返回是否成功和延迟。"""
     try:
         from openai import OpenAI
     except ImportError:
-        return {"ok": False, "error": "openai 包未安装"}
+        return _error("web.error.openai_missing", lang)
 
     if not api_key:
-        return {"ok": False, "error": "API Key 为空"}
+        return _error("web.error.api_key_empty", lang)
     if not base_url:
-        return {"ok": False, "error": "Base URL 为空"}
+        return _error("web.error.base_url_empty", lang)
     if not model:
-        return {"ok": False, "error": "模型名为空"}
+        return _error("web.error.model_empty", lang)
 
     try:
         import httpx
@@ -584,20 +602,21 @@ def _test_api(api_key: str, base_url: str, model: str) -> dict:
     except Exception as exc:
         err = str(exc)
         # 提取关键错误信息
+        key = "web.error.api_failed"
         if "401" in err or "Unauthorized" in err or "invalid_api_key" in err.lower():
-            err = "API Key 无效（401 Unauthorized）"
+            key = "web.error.api_unauthorized"
         elif "timed out" in err.lower() or "timeout" in err.lower():
-            err = "连接超时（15s），请检查 Base URL 是否正确"
+            key = "web.error.api_timeout"
         elif "Connection" in err or "connect" in err.lower():
-            err = "无法连接到服务器，请检查 Base URL 和网络"
+            key = "web.error.api_connection"
         elif "model" in err.lower() and ("not found" in err.lower() or "not exist" in err.lower()):
-            err = f"模型 '{model}' 不存在，请确认模型名称"
+            return _error("web.error.api_model_missing", lang, model=model)
         elif "choices" in err:
-            err = "API 响应格式不兼容（非 OpenAI 标准格式）"
-        return {"ok": False, "error": err}
+            key = "web.error.api_format"
+        return _error(key, lang)
 
 
-def _wechat_qr_status(qrcode_key: str, ilink_base: str) -> dict:
+def _wechat_qr_status(qrcode_key: str, ilink_base: str, lang: str | None = None) -> dict:
     """轮询微信二维码扫码状态，扫码成功后保存 token 并尝试启动守护进程。"""
     try:
         import httpx as _httpx
@@ -607,7 +626,7 @@ def _wechat_qr_status(qrcode_key: str, ilink_base: str) -> dict:
         )
         status = resp.json()
     except Exception as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", **_error("web.error.qr_status", lang)}
 
     code = status.get("code", -1)
     if code == 0:
@@ -641,6 +660,10 @@ def _wechat_qr_status(qrcode_key: str, ilink_base: str) -> dict:
 
 class _Handler(BaseHTTPRequestHandler):
 
+    def _language(self) -> str:
+        requested = getattr(self, "headers", {}).get("X-Telecom-Language")
+        return requested if requested in SUPPORTED_LANGUAGES else get_language()
+
     def log_message(self, format, *args):
         # 静默日志，只打印错误
         pass
@@ -668,6 +691,12 @@ class _Handler(BaseHTTPRequestHandler):
             ".ico": "image/x-icon",
         }.get(ext, "application/octet-stream")
         body = path.read_bytes()
+        if path == STATIC_DIR / "index.html":
+            lang = self._language()
+            payload = json.dumps({"language": lang, "catalog": get_catalog(lang)}, ensure_ascii=False)
+            payload = payload.replace("<", "\\u003c")
+            bootstrap = f'<script id="web-locale" type="application/json">{payload}</script>'
+            body = body.replace(b"<!--WEB_LOCALE_BOOTSTRAP-->", bootstrap.encode("utf-8"))
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
@@ -688,28 +717,34 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Telecom-Language")
         self.end_headers()
 
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        lang = self._language()
 
         if path in ("/", "/index.html"):
             self._send_file(STATIC_DIR / "index.html")
+        elif path == "/api/i18n":
+            requested = parse_qs(parsed.query, keep_blank_values=True).get("lang", [lang])[0]
+            if requested not in SUPPORTED_LANGUAGES:
+                self._send_json(_error("web.error.invalid_language", lang), 400)
+            else:
+                self._send_json({"language": requested, "catalog": get_catalog(requested)})
         elif path == "/api/config":
-            self._send_json(_get_config_values())
+            self._send_json(_get_config_values(lang))
         elif path == "/api/status":
             self._send_json(_get_status())
         elif path == "/api/wechat/qr_status":
-            from urllib.parse import parse_qs
             qs = parse_qs(urlparse(self.path).query)
             key = qs.get("key", [""])[0]
             ilink_base = qs.get("ilink_base", ["https://ilinkai.weixin.qq.com"])[0]
             if not key:
-                self._send_json({"status": "error", "error": "missing key"}, 400)
+                self._send_json({"status": "error", **_error("web.error.missing_qr_key", lang)}, 400)
             else:
-                self._send_json(_wechat_qr_status(key, ilink_base))
+                self._send_json(_wechat_qr_status(key, ilink_base, lang))
         else:
             # 尝试静态文件
             file_path = STATIC_DIR / path.lstrip("/")
@@ -722,6 +757,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        lang = self._language()
 
         if path == "/api/config/save":
             body = self._read_body()
@@ -732,13 +768,14 @@ class _Handler(BaseHTTPRequestHandler):
                 api_key=body.get("api_key", ""),
                 base_url=body.get("base_url", ""),
                 model=body.get("model", ""),
+                lang=lang,
             )
             self._send_json(result)
         elif path == "/api/chat":
             body = self._read_body()
             user_msg = body.get("message", "").strip()
             if not user_msg:
-                self._send_json({"error": "消息不能为空"}, 400)
+                self._send_json(_error("web.error.empty_message", lang), 400)
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -746,7 +783,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("X-Accel-Buffering", "no")
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
-            for chunk in _stream_chat(user_msg):
+            for chunk in _stream_chat(user_msg, lang):
                 try:
                     self.wfile.write(chunk.encode("utf-8"))
                     self.wfile.flush()
@@ -762,8 +799,17 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _handle_save(self, body: dict) -> None:
         section = body.get("section", "")
+        lang = self._language()
         try:
-            if section == "api":
+            if section == "language":
+                selected = body.get("language")
+                if selected not in SUPPORTED_LANGUAGES:
+                    self._send_json(_error("web.error.invalid_language", lang), 400)
+                    return
+                save_language(selected)
+                self._send_json({"ok": True, "language": selected, "catalog": get_catalog(selected)})
+                return
+            elif section == "api":
                 self._save_api(body)
             elif section == "credentials":
                 self._save_credentials(body)
@@ -772,11 +818,11 @@ class _Handler(BaseHTTPRequestHandler):
             elif section == "push_channels":
                 self._save_push_channels(body)
             else:
-                self._send_json({"ok": False, "error": f"未知 section: {section}"}, 400)
+                self._send_json(_error("web.error.unknown_section", lang), 400)
                 return
             self._send_json({"ok": True})
-        except Exception as exc:
-            self._send_json({"ok": False, "error": str(exc)}, 500)
+        except Exception:
+            self._send_json(_error("web.error.save_failed", lang), 500)
 
     def _save_api(self, body: dict) -> None:
         provider = str(body.get("provider", "custom")).strip().lower()
@@ -917,8 +963,8 @@ class _Handler(BaseHTTPRequestHandler):
 def start(port: int = 7860, open_browser: bool = True) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
     url = f"http://127.0.0.1:{port}"
-    print(f"\n🌐  Telecom Agent 配置界面已启动：{url}")
-    print("     按 Ctrl+C 关闭\n")
+    print("\n" + t("web.server.started", url=url))
+    print(t("web.server.stop_hint") + "\n")
 
     if open_browser:
         # 延迟 0.5s 再打开，确保 server 已就绪
@@ -930,5 +976,5 @@ def start(port: int = 7860, open_browser: bool = True) -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\n配置界面已关闭。")
+        print("\n" + t("web.server.stopped"))
         server.server_close()

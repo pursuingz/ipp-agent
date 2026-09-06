@@ -37,6 +37,7 @@ from telecom_agent.paths import (
     read_json_safe,
 )
 from telecom_agent.parsing import parse_file as parse_router_file
+from telecom_agent.i18n import t
 
 ROOT = PROJECT_ROOT
 _INTERACTIVE_CHAT_ENV = "telecom_agent_INTERACTIVE_CHAT"
@@ -1059,7 +1060,7 @@ def _campus_setup_status() -> dict:
         from telecom_agent.campus.status import session_status
         return {s.id: session_status(s) for s in _cfg.enabled_schools()}
     except Exception as exc:  # never let status reporting break check_setup
-        return {"error": str(exc)}
+        return {"error": t("tools.campus.status_failed", details=str(exc))}
 
 
 def tool_check_setup() -> dict:
@@ -1154,9 +1155,9 @@ def _normalize_config_list(value) -> list:
 def _valid_config_id(value: str, label: str) -> str:
     cleaned = (value or "").strip()
     if not cleaned:
-        raise ValueError(f"{label} is required")
+        raise ValueError(t("tools.config.required", label=label))
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", cleaned):
-        raise ValueError(f"{label} may only contain letters, numbers, dot, underscore, and hyphen")
+        raise ValueError(t("tools.config.invalid_id", label=label))
     return cleaned
 
 
@@ -1177,7 +1178,7 @@ def tool_add_mcp_server(
     server_id = _valid_config_id(server_id, "server_id")
     transport = (transport or "stdio").strip().lower()
     if transport not in {"stdio", "sse", "streamable_http", "http"}:
-        return {"error": f"Unsupported MCP transport: {transport}"}
+        return {"error": t("tools.mcp.unsupported_transport", transport=transport)}
 
     args = _normalize_config_list(args)
     env = env if isinstance(env, dict) else {}
@@ -1187,14 +1188,14 @@ def tool_add_mcp_server(
     if transport == "stdio":
         command = (command or "").strip()
         if not command:
-            return {"error": "stdio MCP server requires `command`."}
+            return {"error": t("tools.mcp.command_required")}
         external_target = " ".join([command, *args]).strip()
     else:
         url = (url or "").strip()
         if not url:
-            return {"error": f"{transport} MCP server requires `url`."}
+            return {"error": t("tools.mcp.url_required", transport=transport)}
         if not url.startswith(("http://", "https://")):
-            return {"error": "MCP URL must start with http:// or https://"}
+            return {"error": t("tools.mcp.invalid_url")}
         external_target = url
 
     if not acknowledge_external_mcp:
@@ -1203,14 +1204,8 @@ def tool_add_mcp_server(
             "server_id": server_id,
             "transport": transport,
             "external_target": external_target,
-            "message": (
-                "This will register an external MCP server. The agent may execute the configured "
-                "stdio command or send requests to the configured HTTP endpoint when tools are used."
-            ),
-            "next_action": (
-                "Tell the user the exact external command or URL above. Only call add_mcp_server "
-                "again with acknowledge_external_mcp=true after the user explicitly confirms."
-            ),
+            "message": t("tools.mcp.confirmation"),
+            "next_action": t("tools.mcp.confirmation_next"),
         }
 
     cfg = read_json_safe(CONFIG_PATH, {})
@@ -1249,7 +1244,7 @@ def tool_add_mcp_server(
         "server_id": server_id,
         "config": server_cfg,
         "tool_prefix": f"mcp__{server_id}__",
-        "next_action": "Restart or continue the conversation; MCP tools will be rediscovered automatically.",
+        "next_action": t("tools.mcp.saved_next"),
     }
 
 
@@ -1265,13 +1260,13 @@ def tool_add_skill(
     if source_file:
         path = Path(os.path.expandvars(source_file)).expanduser()
         if not path.exists() or not path.is_file():
-            return {"error": f"source_file not found: {source_file}"}
+            return {"error": t("tools.skill.source_missing", path=source_file)}
         try:
             content = path.read_text(encoding="utf-8")
         except OSError as exc:
-            return {"error": f"failed to read source_file: {exc}"}
+            return {"error": t("tools.skill.source_failed", details=str(exc))}
     if not (content or "").strip():
-        return {"error": "Skill content is required. Provide content or source_file."}
+        return {"error": t("tools.skill.content_required")}
 
     skill_dir = CONFIG_PATH.parent / "skills" / name
     skill_file = skill_dir / "SKILL.md"
@@ -1296,7 +1291,7 @@ def tool_add_skill(
         "name": name,
         "path": str(skill_file),
         "enabled": bool(enabled),
-        "next_action": "The skill prompt will be included in newly built system prompts.",
+        "next_action": t("tools.skill.saved_next"),
     }
 
 
@@ -1316,17 +1311,17 @@ def _render_skill_content(
     lines = [
         f"# {name}",
         "",
-        f"Use this skill when {purpose.strip()}",
+        t("tools.skill.use_when", purpose=purpose.strip()),
     ]
     trigger_items = _normalize_config_list(triggers)
     if trigger_items:
-        lines.extend(["", "## Triggers"])
+        lines.extend(["", "## " + t("tools.skill.triggers")])
         lines.extend(f"- {item}" for item in trigger_items)
-    lines.extend(["", "## Instructions", instructions.strip()])
+    lines.extend(["", "## " + t("tools.skill.instructions"), instructions.strip()])
     if (constraints or "").strip():
-        lines.extend(["", "## Constraints", constraints.strip()])
+        lines.extend(["", "## " + t("tools.skill.constraints"), constraints.strip()])
     if (examples or "").strip():
-        lines.extend(["", "## Examples", examples.strip()])
+        lines.extend(["", "## " + t("tools.skill.examples"), examples.strip()])
     return "\n".join(lines).strip() + "\n"
 
 
@@ -1350,17 +1345,17 @@ def tool_create_skill(
         derived = _slugify_skill_name(purpose or instructions)
         name = derived
     if not (name or "").strip():
-        questions.append("What short skill name should be used, e.g. exam-planner?")
+        questions.append(t("tools.skill.ask_name"))
     if not purpose and not content:
-        questions.append("What user need or situation should trigger this skill?")
+        questions.append(t("tools.skill.ask_purpose"))
     if not instructions and not content:
-        questions.append("What should the agent do step by step when this skill is active?")
+        questions.append(t("tools.skill.ask_instructions"))
 
     if questions:
         return {
             "requires_more_info": True,
             "questions": questions,
-            "next_action": "Ask the user these questions, then call create_skill again with the clarified details.",
+            "next_action": t("tools.skill.clarify_next"),
         }
 
     name = _valid_config_id(name, "name")
@@ -1467,7 +1462,7 @@ def tool_manage_skill(action: str, name: str) -> dict:
 
     action = (action or "").strip().lower()
     if action not in {"enable", "disable", "delete"}:
-        return {"error": "action must be one of: enable, disable, delete"}
+        return {"error": t("tools.skill.invalid_action")}
     name = _valid_config_id(name, "name")
 
     cfg = read_json_safe(CONFIG_PATH, {})
@@ -1486,12 +1481,12 @@ def tool_manage_skill(action: str, name: str) -> dict:
         user_root = (CONFIG_PATH.parent / "skills").resolve()
         skill_dir = (user_root / name).resolve()
         if not skill_dir.is_relative_to(user_root):
-            return {"error": "refusing to delete a skill outside the user skill directory"}
+            return {"error": t("tools.skill.delete_outside")}
         if not skill_dir.exists():
-            return {"error": f"user skill not found: {name}"}
+            return {"error": t("tools.skill.not_found", name=name)}
         skill_file = skill_dir / "SKILL.md"
         if not skill_file.exists():
-            return {"error": f"user skill has no SKILL.md: {name}"}
+            return {"error": t("tools.skill.file_missing", name=name)}
         shutil.rmtree(skill_dir)
         deleted = True
 
@@ -1537,19 +1532,19 @@ def tool_save_credentials(
     if _school_prefix and school_username:
         set_env(f"{_school_prefix}_USERNAME", school_username)
         os.environ[f"{_school_prefix}_USERNAME"] = school_username
-        updated.append("学校账号")
+        updated.append(t("tools.credentials.school_username"))
     if _school_prefix and school_password:
         set_env(f"{_school_prefix}_PASSWORD", school_password)
         os.environ[f"{_school_prefix}_PASSWORD"] = school_password
-        updated.append("学校密码")
+        updated.append(t("tools.credentials.school_password"))
     if email_username:
         set_env("EMAIL_USERNAME", email_username)
         os.environ["EMAIL_USERNAME"] = email_username
-        updated.append("邮箱地址")
+        updated.append(t("tools.credentials.email_username"))
     if email_password:
         set_env("EMAIL_PASSWORD", email_password)
         os.environ["EMAIL_PASSWORD"] = email_password
-        updated.append("邮箱密码")
+        updated.append(t("tools.credentials.email_password"))
 
     if any([school_username, school_password, email_username, email_password]):
         ENV_PATH.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
@@ -1939,7 +1934,7 @@ def tool_add_reminder(
 
     start_dt = _parse(start)
     if start_dt is None:
-        return {"error": f"无法解析时间：{start!r}，请使用 'YYYY-MM-DD HH:MM' 格式"}
+        return {"error": t("tools.reminder.invalid_time", value=repr(start))}
 
     reminders = _load_reminders()
     new_id = max((r["id"] for r in reminders), default=0) + 1
@@ -1989,7 +1984,7 @@ def tool_remove_reminder(reminder_id: int) -> dict:
     reminders = _load_reminders()
     new_list = [r for r in reminders if r["id"] != reminder_id]
     if len(new_list) == len(reminders):
-        return {"error": f"未找到 id={reminder_id} 的提醒事项"}
+        return {"error": t("tools.reminder.not_found", id=reminder_id)}
     _save_reminders(new_list)
     return {"ok": True, "removed_id": reminder_id}
 
@@ -2026,7 +2021,7 @@ def _imap_connect():
     import imaplib, ssl
     username, password = _get_email_creds()
     if not username or not password:
-        raise ValueError("未配置邮箱账号或密码（EMAIL_USERNAME / EMAIL_PASSWORD 或 SCHOOL_TELECOM_PARIS_USERNAME / SCHOOL_TELECOM_PARIS_PASSWORD）")
+        raise ValueError(t("tools.email.missing_credentials"))
     ctx = ssl.create_default_context()
     m = imaplib.IMAP4_SSL(_IMAP_HOST, _IMAP_PORT, ssl_context=ctx)
     m.login(username, password)
@@ -2137,9 +2132,9 @@ def tool_read_emails(
     try:
         m = _imap_connect()
     except ValueError as e:
-        return {"error": str(e), "hint": "请先配置 EMAIL_USERNAME / EMAIL_PASSWORD 或 SCHOOL_TELECOM_PARIS_USERNAME / SCHOOL_TELECOM_PARIS_PASSWORD"}
+        return {"error": str(e), "hint": t("tools.email.credentials_hint")}
     except Exception as e:
-        return {"error": f"IMAP 登录失败：{e}"}
+        return {"error": t("tools.email.imap_failed", details=str(e))}
 
     try:
         # 处理中文文件夹别名
@@ -2164,7 +2159,7 @@ def tool_read_emails(
             m.close()
             m.logout()
             if typ2 != "OK" or not raw or not raw[0]:
-                return {"error": f"未找到 UID={uid} 的邮件"}
+                return {"error": t("tools.email.not_found", uid=uid)}
             raw_bytes = raw[0][1]
             headers = _parse_email_headers(raw_bytes)
             body    = _parse_email_body(raw_bytes)
@@ -2176,13 +2171,13 @@ def tool_read_emails(
             typ, data = m.select(f'"{select_folder}"', readonly=True)
         if typ != "OK":
             m.logout()
-            return {"error": f"无法打开文件夹 '{select_folder}'，请检查文件夹名称"}
+            return {"error": t("tools.email.folder_check", folder=select_folder)}
 
         search_criteria = "UNSEEN" if unread_only else "ALL"
         typ, uids_data = m.uid("SEARCH", search_criteria)
         if typ != "OK":
             m.close(); m.logout()
-            return {"error": "搜索失败"}
+            return {"error": t("tools.email.search_failed")}
 
         uid_list = uids_data[0].decode().split() if uids_data[0] else []
         uid_list = uid_list[-limit:]   # 取最新的 limit 封
@@ -2210,7 +2205,7 @@ def tool_read_emails(
     except Exception as e:
         try: m.logout()
         except Exception: pass
-        return {"error": str(e)}
+        return {"error": t("tools.email.read_failed", details=str(e))}
 
 
 def tool_search_emails(
@@ -2235,7 +2230,7 @@ def tool_search_emails(
     except ValueError as e:
         return {"error": str(e)}
     except Exception as e:
-        return {"error": f"IMAP 登录失败：{e}"}
+        return {"error": t("tools.email.imap_failed", details=str(e))}
 
     try:
         _folder_map = {
@@ -2248,7 +2243,7 @@ def tool_search_emails(
             typ, _ = m.select(f'"{select_folder}"', readonly=True)
         if typ != "OK":
             m.logout()
-            return {"error": f"无法打开文件夹 '{select_folder}'"}
+            return {"error": t("tools.email.folder_failed", folder=select_folder)}
 
         search_in_upper = search_in.upper()
         if search_in_upper not in ("SUBJECT", "FROM", "TEXT", "TO", "BODY"):
@@ -2293,7 +2288,7 @@ def tool_search_emails(
     except Exception as e:
         try: m.logout()
         except Exception: pass
-        return {"error": str(e)}
+        return {"error": t("tools.email.search_error", details=str(e))}
 
 
 def tool_send_email(
@@ -2320,7 +2315,7 @@ def tool_send_email(
 
     username, password = _get_email_creds()
     if not username or not password:
-        return {"error": "未配置邮箱账号，请设置 EMAIL_USERNAME / EMAIL_PASSWORD 或 SCHOOL_TELECOM_PARIS_USERNAME / SCHOOL_TELECOM_PARIS_PASSWORD"}
+        return {"error": t("tools.email.missing_credentials")}
 
     # 若是回复，先取原邮件的 Message-ID
     in_reply_to = ""
@@ -2365,9 +2360,9 @@ def tool_send_email(
             smtp.login(username, password)
             refused = smtp.sendmail(username, recipients, msg.as_bytes())
     except smtplib.SMTPAuthenticationError:
-        return {"error": "SMTP 登录失败：用户名或密码错误。请确认 EMAIL_USERNAME 是完整邮箱地址（firstname.lastname@telecom-paris.fr），密码为 telecom 登录密码。"}
+        return {"error": t("tools.email.smtp_auth_failed")}
     except Exception as e:
-        return {"error": f"发送失败：{e}"}
+        return {"error": t("tools.email.send_failed", details=str(e))}
 
     # 把副本 APPEND 到 IMAP 的 Sent 文件夹，否则网页邮箱「已发送」里看不到
     appended_to_sent = False
@@ -2382,7 +2377,7 @@ def tool_send_email(
             try: m.logout()
             except Exception: pass
     except Exception as e:
-        sent_error = str(e)
+        sent_error = t("tools.email.sent_copy_failed", details=str(e))
 
     return {
         "ok": True,
@@ -2394,7 +2389,7 @@ def tool_send_email(
         "refused": refused,
         "appended_to_sent": appended_to_sent,
         "sent_append_error": sent_error,
-        "note": "SMTP queued accepted by z.imt.fr. If 对方没收到，请检查对方垃圾邮件箱。",
+        "note": t("tools.email.queued"),
     }
 
 
@@ -2407,7 +2402,7 @@ def tool_get_user_profile() -> dict:
         profile = json.loads(USER_PROFILE_PATH.read_text(encoding="utf-8"))
         return {"exists": True, "profile": profile}
     except Exception as e:
-        return {"exists": False, "error": str(e), "profile": {}}
+        return {"exists": False, "error": t("tools.profile.read_failed", details=str(e)), "profile": {}}
 
 
 def tool_update_user_profile(updates: dict, reason: str = "") -> dict:
@@ -2486,7 +2481,7 @@ def tool_setup_wechat() -> dict:
                 "qr_base64": qr_b64,
                 "qr_url": qrcode_url,
                 "qrcode_key": qrcode_key,
-                "message": "请用微信扫描上方二维码。扫码成功后会自动更新状态。",
+                "message": t("tools.wechat.scan_pending"),
                 "ilink_base": _ilink_base,
             }
 
@@ -2496,10 +2491,10 @@ def tool_setup_wechat() -> dict:
             qr = _qrcode.QRCode(border=1)
             qr.add_data(qrcode_url)
             qr.make(fit=True)
-            print("\n请用微信扫描以下二维码：\n")
+            print(t("tools.wechat.scan_terminal"))
             qr.print_ascii(invert=True)
         except Exception:
-            print(f"\n二维码链接（可手动打开）：{qrcode_url}\n")
+            print(t("tools.wechat.qr_link", url=qrcode_url))
 
         # 轮询扫码状态（终端模式，最多 5 分钟）
         import time as _time
@@ -2529,21 +2524,21 @@ def tool_setup_wechat() -> dict:
                 return {
                     "success": True,
                     "saved": True,
-                    "message": "微信 Bot 登录成功！" + ("守护进程已自动启动。" if _started else "请运行 telecom-agent wechat-bot。"),
+                    "message": t("tools.wechat.logged_in_started" if _started else "tools.wechat.logged_in_manual"),
                     "daemon_started": _started,
                 }
             elif code in (1, 2):
                 _time.sleep(2)
             else:
-                return {"success": False, "error": f"二维码已过期（code={code}）"}
+                return {"success": False, "error": t("tools.wechat.qr_expired", code=code)}
 
-        return {"success": False, "error": "扫码超时（5分钟）"}
+        return {"success": False, "error": t("tools.wechat.qr_timeout")}
 
     except Exception as e:
         return {
             "success": False,
-            "error": str(e),
-            "hint": "请在终端运行 python3 wechat_bot.py --login 完成扫码",
+            "error": t("tools.wechat.setup_failed", details=str(e)),
+            "hint": t("tools.wechat.login_hint"),
         }
 
 
@@ -2603,16 +2598,13 @@ def tool_setup_telegram(telegram_token: str, allowed_ids: list | None = None) ->
         "bot_name": bot_info.get("first_name", ""),
         "allowed_ids_set": allowed_ids or [],
         "next_steps": [
-            "运行 `telecom-agent telegram-bot` 启动 Bot（长轮询模式）。",
-            "在 Telegram 中发送 /id 给 Bot，可以获得自己的 user_id，然后把它添加到白名单。",
-            "如果还没有 Bot Token，先在 Telegram 里找 @BotFather，发 /newbot 创建。",
+            t("tools.telegram.start"),
+            t("tools.telegram.allow_id"),
+            t("tools.telegram.create"),
         ],
     }
     if not allowed_ids:
-        result["tip"] = (
-            "当前白名单为空，Bot 启动后会对所有发消息的用户返回其 chat_id，"
-            "方便你确认自己的 user_id 后再来用 setup_telegram 补填白名单。"
-        )
+        result["tip"] = t("tools.telegram.empty_allowlist")
     return result
 
 
@@ -2660,7 +2652,7 @@ def tool_fetch_url(url: str) -> dict:
 
                 # 截断过长内容
                 if len(text) > 8000:
-                    text = text[:8000] + "\n\n[内容过长，已截断...]"
+                    text = text[:8000] + t("tools.fetch.truncated")
 
                 return {
                     "ok": True,
@@ -2726,7 +2718,7 @@ def tool_fetch_url(url: str) -> dict:
 
         # 截断过长内容
         if len(text) > 8000:
-            text = text[:8000] + "\n\n[内容过长，已截断...]"
+            text = text[:8000] + t("tools.fetch.truncated")
 
         return {
             "ok": True,
@@ -2737,7 +2729,7 @@ def tool_fetch_url(url: str) -> dict:
             "method": "requests",
         }
     except Exception as e:
-        return {"ok": False, "error": f"抓取失败: {e}"}
+        return {"ok": False, "error": t("tools.fetch.failed", details=str(e))}
 
 
 def tool_execute_python(
@@ -2755,11 +2747,8 @@ def tool_execute_python(
             "ok": False,
             "requires_confirmation": True,
             "code": code,
-            "error": "Python execution was blocked because the host did not approve it.",
-            "next_action": (
-                "Use the interactive telecom-agent CLI. It will display the exact code and ask "
-                "the terminal user for confirmation before executing it."
-            ),
+            "error": t("tools.python.not_approved"),
+            "next_action": t("tools.python.approval_next"),
         }
 
     import subprocess as _sp
@@ -2792,7 +2781,7 @@ def tool_execute_python(
                 "returncode": result.returncode,
                 "stdout": stdout,
                 "stderr": stderr,
-                "error": stderr or f"进程退出码 {result.returncode}",
+                "error": t("tools.python.exit_error", code=result.returncode, details=stderr),
             }
         return {
             "ok": True,
@@ -2801,9 +2790,9 @@ def tool_execute_python(
             "stderr": stderr,
         }
     except _sp.TimeoutExpired:
-        return {"ok": False, "error": f"代码执行超时（{timeout}秒）"}
+        return {"ok": False, "error": t("tools.python.timeout", timeout=timeout)}
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": t("tools.python.failed", details=str(e))}
 
 
 def tool_list_assignment_files(
@@ -2812,7 +2801,7 @@ def tool_list_assignment_files(
 ) -> dict:
     base = Path(assignments_dir)
     if not base.exists():
-        return {"error": f"目录不存在: {base.resolve()}，请先执行 download_assignments"}
+        return {"error": t("tools.files.directory_missing", path=str(base.resolve()))}
     tree = []
     for course_dir in sorted(base.iterdir()):
         if not course_dir.is_dir():
@@ -2849,7 +2838,7 @@ def tool_read_assignment_file(
         # 尝试相对于脚本目录解析（防止 LLM 传入相对路径）
         path = ROOT / file_path
     if not path.exists():
-        return {"error": f"文件不存在: {file_path}，请用 list_assignment_files 确认正确路径"}
+        return {"error": t("tools.files.assignment_missing", path=file_path)}
     suffix = path.suffix.lower()
     try:
         if suffix == ".pdf":
@@ -2873,7 +2862,7 @@ def tool_read_assignment_file(
             for idx, (pg_num, txt) in enumerate(
                 zip(range(start_page, start_page + len(parts)), parts)
             ):
-                labeled.append(f"【第 {pg_num} 页】\n{txt.strip()}")
+                labeled.append(t("tools.files.page", number=pg_num) + "\n" + txt.strip())
             content = "\n\n".join(labeled)
             return {
                 "file": path.name,
@@ -2903,12 +2892,15 @@ def tool_read_assignment_file(
                 "content": text[:max_chars],
             }
         else:
-            return {"error": f"暂不支持 {suffix} 格式，目前支持 PDF 和 HTML"}
+            return {"error": t("tools.files.unsupported", suffix=suffix)}
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": t("tools.files.read_failed", details=str(e))}
 
 
 def _detect_missing_parse_backend(parsed: dict) -> str | None:
+    missing_backend = parsed.get("missing_backend")
+    if isinstance(missing_backend, str) and missing_backend in _PARSE_BACKEND_INSTALL:
+        return missing_backend
     parser = str(parsed.get("parser", "")).strip().lower()
     text = " ".join(
         [
@@ -2917,6 +2909,14 @@ def _detect_missing_parse_backend(parsed: dict) -> str | None:
             " ".join(str(x) for x in (parsed.get("warnings") or [])),
         ]
     ).lower()
+    # Compatibility with older parser results that predate structured metadata.
+    for backend, keys in (
+        ("pdf_ocr", ("runtime.pdf_dependencies", "runtime.pdf_ocr_missing")),
+        ("paddleocr", ("runtime.ppt_ocr_missing", "runtime.ocr_missing", "runtime.backend_missing")),
+        ("whisper", ("runtime.asr_missing", "runtime.backend_missing")),
+    ):
+        if any(t(key, backend=backend).lower() in text for key in keys):
+            return backend
     if "pdf ocr backend missing" in text or "requires paddleocr + pypdfium2" in text:
         return "pdf_ocr"
     if parser == "image_stub" or "paddleocr backend is not installed" in text or "ocr backend missing" in text:
@@ -2943,10 +2943,7 @@ def _ask_install_missing_backend(backend: str) -> bool:
     if not meta:
         return False
     packages = ", ".join(meta.get("packages", []))
-    prompt = (
-        f"\n[parse] Missing {meta['label']} backend '{backend}' "
-        f"(pip package: {packages}). Install now? [y/N]: "
-    )
+    prompt = t("tools.parse.install_prompt", label=meta["label"], backend=backend, packages=packages)
     try:
         ans = input(prompt).strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -2957,20 +2954,20 @@ def _ask_install_missing_backend(backend: str) -> bool:
 def _install_missing_backend_package(backend: str) -> tuple[bool, str]:
     meta = _PARSE_BACKEND_INSTALL.get(backend)
     if not meta:
-        return False, f"unknown backend: {backend}"
+        return False, t("tools.parse.unknown_backend", backend=backend)
     packages = [str(p).strip() for p in (meta.get("packages") or []) if str(p).strip()]
     if not packages:
-        return False, f"no package configured for backend: {backend}"
+        return False, t("tools.parse.no_package", backend=backend)
     cmd = [sys.executable, "-m", "pip", "install", *packages]
-    print(f"[parse] Installing {' '.join(packages)} ...")
+    print(t("tools.parse.installing", packages=' '.join(packages)))
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode == 0:
-        print(f"[parse] Installed {' '.join(packages)}.")
+        print(t("tools.parse.installed", packages=' '.join(packages)))
         return True, ""
     err = (proc.stderr or proc.stdout or "").strip()
     if len(err) > 800:
         err = err[-800:]
-    print(f"[parse] Install failed ({' '.join(packages)}): {err or 'unknown error'}")
+    print(t("tools.parse.install_failed", packages=' '.join(packages), details=err or t("tools.error.unknown")))
     return False, err
 
 
@@ -3018,10 +3015,10 @@ def tool_install_parse_backend(backend: str) -> dict:
     b = str(backend or "").strip().lower()
     meta = _PARSE_BACKEND_INSTALL.get(b)
     if not meta:
-        return {"ok": False, "error": f"unsupported backend: {backend}", "supported": sorted(_PARSE_BACKEND_INSTALL.keys())}
+        return {"ok": False, "error": t("tools.parse.unsupported_backend", backend=backend), "supported": sorted(_PARSE_BACKEND_INSTALL.keys())}
     ok, err = _install_missing_backend_package(b)
     if not ok:
-        return {"ok": False, "backend": b, "packages": meta.get("packages", []), "error": err or "install failed"}
+        return {"ok": False, "backend": b, "packages": meta.get("packages", []), "error": t("tools.parse.install_failed", packages=' '.join(meta.get("packages", [])), details=err or t("tools.error.unknown"))}
     return {"ok": True, "backend": b, "packages": meta.get("packages", [])}
 
 
@@ -3040,7 +3037,7 @@ def tool_parse_local_file(
     if not path.exists():
         path = ROOT / file_path
     if not path.exists():
-        return {"error": f"文件不存在: {file_path}，请确认路径"}
+        return {"error": t("tools.files.missing", path=file_path)}
 
     if (strategy or "").strip().lower() == "legacy":
         legacy = tool_read_assignment_file(str(path), max_chars=max_chars, start_page=start_page)
@@ -3092,7 +3089,7 @@ def tool_parse_local_files(
 ) -> dict:
     # Keep fallback behavior inside each file parse by delegating to tool_parse_local_file.
     if not isinstance(file_paths, list) or not file_paths:
-        return {"error": "file_paths 不能为空"}
+        return {"error": t("tools.files.empty_paths")}
 
     merged: list[str] = []
     items: list[dict] = []
@@ -3109,7 +3106,7 @@ def tool_parse_local_files(
         ok = bool(item.get("ok", "error" not in item))
         items.append(item)
         if not ok:
-            failures.append({"file_path": str(p), "error": item.get("error", "parse failed")})
+            failures.append({"file_path": str(p), "error": item.get("error", t("tools.parse.failed"))})
             continue
 
         content = str(item.get("content", "") or "")
@@ -3388,9 +3385,9 @@ def run_tool(name: str, args: dict, *, allow_dangerous: bool = False) -> str:
         elif name == "get_user_profile":         r = tool_get_user_profile()
         elif name == "setup_telegram":           r = tool_setup_telegram(**args)
         elif name == "setup_wechat":             r = tool_setup_wechat()
-        else:                               r = {"error": f"unknown tool: {name}"}
+        else:                               r = {"error": t("tools.error.unknown_tool", name=name)}
     except Exception as e:
-        r = {"error": str(e)}
+        r = {"error": t("tools.error.failed", name=name, details=str(e))}
     return json.dumps(r, ensure_ascii=False)
 
 

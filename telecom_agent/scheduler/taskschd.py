@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from telecom_agent.paths import DATA_DIR, LOG_DIR
+from telecom_agent.i18n import t
 
 # Windows 任务计划程序中的任务名前缀
 _TASK_PREFIX = "TelecomAgent"
@@ -126,7 +127,7 @@ def install(
       - 任务以当前登录用户身份运行，不需要提升权限。
     """
     if sys.platform != "win32":
-        raise RuntimeError("Task Scheduler 安装仅支持 Windows。")
+        raise RuntimeError(t("runtime.platform_only", service="Task Scheduler", platform="Windows"))
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -225,13 +226,8 @@ def install(
         "platform": "Windows (Task Scheduler)",
         "python_executable": py,
         "services": written,
-        "note": (
-            f"日报时间（本机本地时区）: morning 08:00 / noon 12:00 / "
-            f"evening {hour:02d}:{minute:02d}；"
-            f"提醒检查间隔: {remind_minutes} 分钟。"
-            "任务按运行机器的本地时区触发，已注册到当前用户的任务计划中，"
-            "重启后自动生效。"
-        ),
+        "note": t(
+            "runtime.taskschd_note", hour=hour, minute=minute, interval=remind_minutes),
     }
 
 
@@ -241,7 +237,7 @@ def uninstall(
 ) -> dict:
     """删除 Windows 任务计划中的服务。"""
     if sys.platform != "win32":
-        raise RuntimeError("Task Scheduler 卸载仅支持 Windows。")
+        raise RuntimeError(t("runtime.platform_only", service="Task Scheduler", platform="Windows"))
 
     selected = set(service_names or _SERVICE_SPECS.keys())
     removed: list[dict] = []

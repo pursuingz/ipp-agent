@@ -11,8 +11,8 @@ care_check.py — 定时主动关怀脚本
 调度方式：由 launchd（macOS）或 Task Scheduler（Windows）定时触发。
 """
 
-import json
 import sys
+from html import escape
 from pathlib import Path
 from datetime import datetime, timedelta
 
@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from telecom_agent.paths import (
-    CONFIG_PATH,
     USER_PROFILE_PATH,
     CARE_STATE_PATH,
     ENV_PATH,
@@ -28,6 +27,8 @@ from telecom_agent.paths import (
     read_json_safe,
 )
 from telecom_agent.campus.synapses import PARIS_TZ
+from telecom_agent.config import ConfigStore
+from telecom_agent.i18n import get_language, t
 from dotenv import load_dotenv
 load_dotenv(ENV_PATH)
 
@@ -58,7 +59,7 @@ def _save_care_state(state: dict) -> None:
         atomic_write_json(CARE_STATE_PATH, state)
     except Exception as e:
         # 写入失败保留旧状态，下次冷却期判断仍用旧时间戳；好过把状态丢空
-        print(f"[care_check] 状态写入失败（保留旧状态）: {e}", flush=True)
+        print("[care_check] " + t("notifications.care.state_failed", error=type(e).__name__), flush=True)
 
 
 def _can_send(state: dict, care_type: str) -> bool:
@@ -84,11 +85,12 @@ def _mark_sent(state: dict, care_type: str) -> None:
 def _send_care(message: str) -> bool:
     """通过 Telegram 推送关怀消息，返回是否发送成功。"""
     try:
-        cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cfg = ConfigStore()
+        cfg.reload_if_changed()
         token = cfg.get("telegram_token", "")
         allowed_ids = [int(x) for x in cfg.get("telegram_allowed_ids", [])]
         if not token or not allowed_ids:
-            print("[care_check] Telegram 未配置，跳过发送", flush=True)
+            print("[care_check] " + t("notifications.telegram.missing"), flush=True)
             return False
         import telebot
         bot = telebot.TeleBot(token)
@@ -96,10 +98,10 @@ def _send_care(message: str) -> bool:
             try:
                 bot.send_message(uid, message, parse_mode="HTML")
             except Exception as e:
-                print(f"[care_check] 推送失败 uid={uid}: {e}", flush=True)
+                print("[care_check] " + t("notifications.telegram.user_failed", uid=uid, error=type(e).__name__), flush=True)
         return True
     except Exception as e:
-        print(f"[care_check] 发送关怀消息出错: {e}", flush=True)
+        print("[care_check] " + t("notifications.care.send_failed", error=type(e).__name__), flush=True)
         return False
 
 
@@ -117,16 +119,17 @@ def _get_urgent_ddls() -> list[dict]:
                 urgent.append({
                     "name": item["name"],
                     "course": item["course"],
-                    "due": due.strftime("%m月%d日 %H:%M"),
+                    "due": due.strftime("%Y-%m-%d %H:%M"),
                     "hours_left": hours_left,
                 })
         return sorted(urgent, key=lambda x: x["hours_left"])
     except Exception as e:
-        print(f"[care_check] 获取 DDL 出错: {e}", flush=True)
+        print("[care_check] " + t("notifications.care.ddl_failed", error=type(e).__name__), flush=True)
         return []
 
 
 def run_care_check() -> None:
+    lang = get_language()
     now = datetime.now(PARIS_TZ)
     hour = now.hour
     profile = _load_profile()
@@ -135,7 +138,7 @@ def run_care_check() -> None:
     care_types_sent: list[str] = []
 
     name = profile.get("name", "")
-    greeting = f"{name}，" if name else ""
+    greeting = t("notifications.care.greeting", lang=lang, name=escape(name, quote=False)) if name else ""
     stress = profile.get("stress_level", "")
     mood = profile.get("mood", "")
     sleep_pattern = profile.get("sleep_pattern", "")
@@ -144,42 +147,43 @@ def run_care_check() -> None:
 
     # ── 早安关怀（7:00-9:00）──────────────────────────────────────────────
     if 7 <= hour < 9 and _can_send(state, "morning"):
-        lines = [f"☀️ {greeting}早上好！"]
+        lines = ["☀️ " + t("notifications.care.morning", lang=lang, greeting=greeting)]
 
         # 检查今日 DDL
         urgent_ddls = _get_urgent_ddls()
         if urgent_ddls:
-            lines.append(f"\n⚠️ <b>今日截止</b>（{len(urgent_ddls)}项）：")
+            lines.append("\n⚠️ " + t("notifications.care.due_soon", lang=lang, count=len(urgent_ddls)))
             for ddl in urgent_ddls[:3]:
-                lines.append(f"• {ddl['course']} · {ddl['name']}  还有 {ddl['hours_left']}h")
+                item = escape(f"• {ddl['course']} · {ddl['name']}", quote=False)
+                lines.append(item + "  " + t("notifications.care.hours_left", lang=lang, hours=ddl["hours_left"]))
 
         # 考试加油
         exam_events = [e for e in recent_events if "考" in e or "exam" in e.lower()]
         if exam_events:
-            lines.append(f"\n🎯 记得好好准备：{exam_events[0]}" )
+            lines.append("\n🎯 " + t("notifications.care.exam", lang=lang, event=escape(exam_events[0], quote=False)))
 
         # 压力高时额外鼓励
         if stress in ("high", "overwhelmed"):
-            lines.append("\n💪 这几天压力有点大，一步一步来，你能行！有什么需要帮忙的随时说～")
+            lines.append("\n💪 " + t("notifications.care.stress", lang=lang))
 
         messages_to_send.append("\n".join(lines))
         care_types_sent.append("morning")
 
     # ── 晚间关怀（21:30-23:00）────────────────────────────────────────────
     elif 21 <= hour < 23 and _can_send(state, "evening"):
-        lines = [f"🌙 {greeting}晚上好！"]
+        lines = ["🌙 " + t("notifications.care.evening", lang=lang, greeting=greeting)]
 
         # 明日 DDL
         urgent_ddls = _get_urgent_ddls()
         if urgent_ddls:
-            lines.append(f"\n⏰ <b>明天截止</b>（{len(urgent_ddls)}项），记得安排时间：")
+            lines.append("\n⏰ " + t("notifications.care.due_soon", lang=lang, count=len(urgent_ddls)))
             for ddl in urgent_ddls[:2]:
-                lines.append(f"• {ddl['course']} · {ddl['name']}")
+                lines.append(escape(f"• {ddl['course']} · {ddl['name']}", quote=False))
 
         if mood in ("tired", "anxious", "sad"):
-            lines.append("\n🫂 今天辛苦了，早点休息，明天会更好！")
+            lines.append("\n🫂 " + t("notifications.care.rest_tired", lang=lang))
         else:
-            lines.append("\n好好休息，明天继续加油 💫")
+            lines.append("\n" + t("notifications.care.rest", lang=lang))
 
         messages_to_send.append("\n".join(lines))
         care_types_sent.append("evening")
@@ -187,23 +191,20 @@ def run_care_check() -> None:
     # ── 熬夜提醒（0:00-2:00）─────────────────────────────────────────────
     elif 0 <= hour < 2 and _can_send(state, "late_night"):
         if sleep_pattern == "late_night" or mood in ("anxious", "tired"):
-            msg = f"🌙 {greeting}都这么晚了，记得别太熬夜哦！\n身体健康最重要，休息好才能更高效 💤"
+            msg = "🌙 " + t("notifications.care.late_night", lang=lang, greeting=greeting)
             messages_to_send.append(msg)
             care_types_sent.append("late_night")
 
     # ── 情绪关怀（任何时段，基于 mood 字段）──────────────────────────────
     if mood == "sad" and _can_send(state, "mood_low") and not messages_to_send:
-        msg = (
-            f"🤗 {greeting}最近还好吗？\n"
-            "如果心情不太好，可以找我聊聊，也可以去走走，换个心情 🌿"
-        )
+        msg = "🤗 " + t("notifications.care.mood_low", lang=lang, greeting=greeting)
         messages_to_send.append(msg)
         care_types_sent.append("mood_low")
 
     # ── 特殊关怀备注（care_notes）─────────────────────────────────────────
     if care_notes and 8 <= hour < 22 and _can_send(state, "stress") and not messages_to_send:
         note = care_notes[0]  # 取第一条
-        msg = f"📌 {greeting}提醒你：{note}\n需要我帮什么忙吗？"
+        msg = "📌 " + t("notifications.care.note", lang=lang, greeting=greeting, note=escape(note, quote=False))
         messages_to_send.append(msg)
         care_types_sent.append("stress")
 
@@ -212,12 +213,12 @@ def run_care_check() -> None:
         for msg in messages_to_send:
             sent = _send_care(msg)
             if sent:
-                print(f"[care_check] 已发送关怀消息: {msg[:30]}…", flush=True)
+                print("[care_check] " + t("notifications.care.sent", lang=lang, preview=msg[:30] + "..."), flush=True)
         for ct in care_types_sent:
             _mark_sent(state, ct)
         _save_care_state(state)
     else:
-        print(f"[care_check] {now.strftime('%H:%M')} 暂无需要发送的关怀消息", flush=True)
+        print("[care_check] " + t("notifications.care.idle", lang=lang, time=now.strftime('%H:%M')), flush=True)
 
 
 if __name__ == "__main__":

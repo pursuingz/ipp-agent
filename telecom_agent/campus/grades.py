@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from telecom_agent.campus.session import load_session
+from telecom_agent.i18n import t
 from telecom_agent.campus.synapses import (
     SynapsesAuthError,
     SynapsesError,
@@ -43,7 +44,7 @@ def collect_grades(schools=None) -> list[dict]:
             items = synapses_grades(school, session)
             accumulated.extend(items)
         except (SynapsesAuthError, SynapsesError) as exc:
-            print(f"[grades] skipping '{school.id}': {exc}")
+            print(t("campus.aggregate.skipping", service="grades", school=school.id, details=str(exc)))
             continue
 
     return accumulated

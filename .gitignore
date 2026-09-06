@@ -39,5 +39,7 @@ com.sjtu.*.plist
 sessions/
 
 # Local runtime test artifacts
+.tmp_*/
+.test_runtime_*/
 .test_runtime_manual/
 .test_runtime_other/

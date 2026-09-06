@@ -17,6 +17,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from telecom_agent.i18n import t
+
 
 def _default_service_names() -> tuple[str, ...]:
     """根据 config.json 中的推送渠道开关返回默认服务列表。"""
@@ -72,10 +74,7 @@ def install_daemons(
     elif sys.platform.startswith("linux"):
         from telecom_agent.scheduler.systemd import install as _install
     else:
-        raise RuntimeError(
-            f"不支持的平台: {sys.platform}。"
-            "目前支持 macOS (darwin)、Windows (win32)、Linux。"
-        )
+        raise RuntimeError(t("runtime.platform", platform=sys.platform))
 
     if service_names is None:
         service_names = _default_service_names()
@@ -113,7 +112,7 @@ def uninstall_daemons(
     elif sys.platform.startswith("linux"):
         from telecom_agent.scheduler.systemd import uninstall as _uninstall
     else:
-        raise RuntimeError(f"不支持的平台: {sys.platform}")
+        raise RuntimeError(t("runtime.platform", platform=sys.platform))
 
     return _uninstall(service_names=service_names, **platform_kwargs)
 
@@ -141,7 +140,7 @@ def daemon_status(
     elif sys.platform.startswith("linux"):
         from telecom_agent.scheduler.systemd import status as _status
     else:
-        return {"error": f"不支持的平台: {sys.platform}", "services": []}
+        return {"error": t("runtime.platform", platform=sys.platform), "services": []}
 
     return _status(service_names=service_names, **platform_kwargs)
 

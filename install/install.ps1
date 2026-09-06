@@ -192,26 +192,9 @@ if (-not $NoSetup) {
     Write-Log "Launching telecom-agent setup"
     & $VenvPython -m telecom_agent setup
     $SetupExit = $LASTEXITCODE
-    Write-Host ""
-    Write-Host "=========================================="
-    Write-Host "If 'telecom-agent' is not recognized in a new terminal,"
-    Write-Host "please close and reopen PowerShell so the PATH update takes effect."
-    Write-Host "You can also run directly without PATH:"
-    Write-Host "  $VenvPython -m telecom_agent"
-    Write-Host "  $VenvPython -m telecom_agent web"
-    Write-Host "=========================================="
+    & $VenvPython -m telecom_agent.install_messages --platform windows --python $VenvPython --setup-exit $SetupExit
     exit $SetupExit
 }
 
-Write-Host ""
-Write-Host "Installation complete."
-Write-Host ""
-Write-Host "IMPORTANT: If 'telecom-agent' is not recognized, close and reopen PowerShell."
-Write-Host "You can also run directly without PATH:"
-Write-Host "  $VenvPython -m telecom_agent"
-Write-Host "  $VenvPython -m telecom_agent web"
-Write-Host ""
-Write-Host "Or after reopening a terminal:"
-Write-Host "  telecom-agent"
-Write-Host "  telecom-agent setup"
-Write-Host "  telecom-agent update"
+& $VenvPython -m telecom_agent.install_messages --platform windows --python $VenvPython
+exit $LASTEXITCODE

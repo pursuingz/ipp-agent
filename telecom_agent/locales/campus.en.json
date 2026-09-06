@@ -1,0 +1,21 @@
+{
+  "campus.auth.unsupported_sso": "SSO adapter '{sso}' for school '{school}' not implemented yet",
+  "campus.auth.missing_moodle": "school '{school}' missing moodle base_url/saml_idp",
+  "campus.auth.missing_credentials": "missing credentials for '{school}' (set {prefix}_USERNAME/PASSWORD in .env)",
+  "campus.auth.missing_form": "cerbère login form not found for '{school}' (2FA / page change?): {details}",
+  "campus.auth.launch_status": "    debug: launch.php status={status}, has_location={has_location}",
+  "campus.auth.launch_failed": "    debug: launch token capture failed: {details}",
+  "campus.auth.synapses_skipped": "    debug: synapses login skipped: {details}",
+  "campus.aggregate.skipping": "[{service}] skipping '{school}': {details}",
+  "campus.moodle.request_failed": "Moodle request failed: {details}",
+  "campus.moodle.auth_failed": "Moodle authentication failed: {details}",
+  "campus.moodle.api_failed": "Moodle API error ({code}): {details}",
+  "campus.moodle.missing_token": "no Moodle WS token for school '{school}'; run `telecom-agent login --school {school}`",
+  "campus.synapses.request_failed": "SynapseS request failed: {details}",
+  "campus.synapses.redirect": "SynapseS session not authenticated (HTTP {status} redirect to /login); run `telecom-agent login`",
+  "campus.synapses.missing_url": "no SynapseS base_url configured for school '{school}'; run `telecom-agent login --school {school}`",
+  "campus.synapses.missing_cookies": "no SynapseS session cookies for school '{school}'; run `telecom-agent login --school {school}`",
+  "campus.synapses.invalid_json": "SynapseS schedule response for '{school}' was not JSON",
+  "campus.synapses.invalid_list": "SynapseS schedule response for '{school}' was not a JSON list",
+  "campus.synapses.no_enrollments": "SynapseS session for school '{school}' is not authenticated (no enrollments visible on the homepage); run `telecom-agent login --school {school}`"
+}

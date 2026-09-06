@@ -22,7 +22,6 @@ from __future__ import annotations
 import email
 import email.header
 import imaplib
-import json
 import os
 import ssl
 import sys
@@ -33,8 +32,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from telecom_agent.paths import CONFIG_PATH, DATA_DIR, ENV_PATH, atomic_write_json, read_json_safe
+from telecom_agent.paths import DATA_DIR, ENV_PATH, atomic_write_json, read_json_safe
 from telecom_agent.campus.synapses import PARIS_TZ
+from telecom_agent.config import ConfigStore
+from telecom_agent.i18n import get_language, t
 
 _STATE_PATH = DATA_DIR / "email_watcher_state.json"
 _CHECK_INTERVAL = 60
@@ -127,7 +128,8 @@ def _save_state(last_uid: int, sent_uids: set) -> None:
 def _push_telegram(text: str) -> bool:
     """通过 Telegram Bot 向白名单用户推送消息。返回是否至少成功一个。"""
     try:
-        cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        cfg = ConfigStore()
+        cfg.reload_if_changed()
     except Exception:
         return False
     token = cfg.get("telegram_token", "")
@@ -151,9 +153,10 @@ def _push_telegram(text: str) -> bool:
 
 def _check_new_emails(last_uid: int, sent_uids: set) -> list[dict]:
     """IMAP readonly 连接，拉取 UID > last_uid 且不在 sent_uids 中的新邮件。"""
+    lang = get_language()
     username, password = _get_creds()
     if not username or not password:
-        print("[email_watcher] 凭据未配置，跳过")
+        print("[email_watcher] " + t("notifications.email.credentials_missing", lang=lang))
         return []
 
     ctx = ssl.create_default_context()
@@ -162,7 +165,7 @@ def _check_new_emails(last_uid: int, sent_uids: set) -> list[dict]:
         m.login(username, password)
         m.select("INBOX", readonly=True)
     except Exception as e:
-        print(f"[email_watcher] IMAP 连接失败: {e}")
+        print("[email_watcher] " + t("notifications.email.connection_failed", lang=lang, error=type(e).__name__))
         return []
 
     try:
@@ -184,7 +187,7 @@ def _check_new_emails(last_uid: int, sent_uids: set) -> list[dict]:
                 continue
             raw = msg_data[0][1]
             msg = email.message_from_bytes(raw)
-            subject = _decode_header(msg["Subject"]) or "(无主题)"
+            subject = _decode_header(msg["Subject"]) or t("notifications.email.no_subject", lang=lang)
             from_addr = _decode_header(msg["From"]) or "?"
             date_str = _decode_header(msg["Date"]) or ""
             body = _extract_body(msg)
@@ -202,7 +205,7 @@ def _check_new_emails(last_uid: int, sent_uids: set) -> list[dict]:
         return new_emails
 
     except Exception as e:
-        print(f"[email_watcher] 检查邮件异常: {e}")
+        print("[email_watcher] " + t("notifications.email.check_failed", lang=lang, error=type(e).__name__))
         return []
     finally:
         try:
@@ -216,6 +219,7 @@ _PUSH_COOLDOWN = 30  # 两次推送之间至少间隔 30 秒
 
 def run_once(last_push_time: float = 0.0) -> float:
     """检查一轮新邮件，推送通知，保存状态。返回更新后的 last_push_time。"""
+    lang = get_language()
     state = _load_state()
     new_emails = _check_new_emails(state["last_uid"], state["sent_uids"])
     if not new_emails:
@@ -230,13 +234,8 @@ def run_once(last_push_time: float = 0.0) -> float:
             # 冷却期内跳过，下次循环重试（不推进 last_uid）
             continue
 
-        text = (
-            f"📧 新邮件\n"
-            f"发件人: {em['from']}\n"
-            f"主题: {em['subject']}\n"
-            f"时间: {em['date']}\n"
-            f"正文预览: {em['body_preview']}"
-        )
+        text = "📧 " + t("notifications.email.message", lang=lang, sender=em["from"],
+                         subject=em["subject"], date=em["date"], preview=em["body_preview"])
         ok = _push_telegram(text)
         if ok:
             state["sent_uids"].add(uid)
@@ -246,31 +245,32 @@ def run_once(last_push_time: float = 0.0) -> float:
             new_last = max(state["last_uid"], uid)
             _save_state(new_last, state["sent_uids"])
             state["last_uid"] = new_last
-        print(f"[{datetime.now(PARIS_TZ):%H:%M}] 新邮件 uid={uid} {em['subject'][:30]} "
-              f"推送{'OK' if ok else 'FAIL'}")
+        status_key = "notifications.email.delivered" if ok else "notifications.email.delivery_failed"
+        print(t("notifications.email.status", lang=lang, time=datetime.now(PARIS_TZ).strftime("%H:%M"),
+                uid=uid, subject=em["subject"][:30], status=t(status_key, lang=lang)))
 
     return last_push_time
 
 
 def run_loop() -> None:
     """持续轮询模式。"""
-    print(f"[email_watcher] 启动，间隔 {_CHECK_INTERVAL}s")
+    print("[email_watcher] " + t("notifications.email.started", seconds=_CHECK_INTERVAL))
     _check_interval = _CHECK_INTERVAL
     last_push_time = 0.0
     while True:
         try:
             last_push_time = run_once(last_push_time)
         except Exception as e:
-            print(f"[email_watcher] 错误: {e}")
+            print("[email_watcher] " + t("notifications.email.error", error=type(e).__name__))
         time.sleep(_check_interval)
 
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--once", action="store_true", help="只检查一次")
+    parser.add_argument("--once", action="store_true", help=t("notifications.email.once_help"))
     parser.add_argument("--interval", type=int, default=_CHECK_INTERVAL,
-                        help=f"轮询间隔秒数（默认 {_CHECK_INTERVAL}）")
+                        help=t("notifications.email.interval_help", seconds=_CHECK_INTERVAL))
     args = parser.parse_args()
 
     if args.once:

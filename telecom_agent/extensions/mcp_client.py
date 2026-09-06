@@ -8,6 +8,7 @@ and calls. It favors reliability over long-lived process management.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import re
 import threading
@@ -18,11 +19,23 @@ from queue import Queue
 from typing import Any
 
 from telecom_agent.paths import CONFIG_PATH, read_json_safe
+from telecom_agent.i18n import t
 
 
 _CACHE_TTL_SECONDS = 60
 _TOOLS_CACHE: dict[str, Any] = {"ts": 0.0, "tools": [], "map": {}}
 _NAME_RE = re.compile(r"[^a-zA-Z0-9_]")
+
+
+class _LocalizedErrorMessage:
+    """Keep owned error messages translatable after discovery is cached."""
+
+    def __init__(self, key: str, **params: Any) -> None:
+        self.key = key
+        self.params = params
+
+    def __str__(self) -> str:
+        return t(self.key, **self.params)
 
 
 def _sanitize(value: str) -> str:
@@ -66,7 +79,10 @@ def _run_async(coro_factory):
         except Exception as exc:
             q.put((False, exc))
 
-    thread = threading.Thread(target=_worker, name="sjtu-agent-mcp-async", daemon=True)
+    context = contextvars.copy_context()
+    thread = threading.Thread(
+        target=context.run, args=(_worker,), name="sjtu-agent-mcp-async", daemon=True,
+    )
     thread.start()
     ok, value = q.get()
     thread.join()
@@ -98,13 +114,13 @@ async def _open_session(server_cfg: dict):
         from mcp.client.sse import sse_client
         from mcp.client.streamable_http import streamablehttp_client
     except ImportError as exc:
-        raise RuntimeError("MCP client dependency is not installed. Run `pip install -e .`.") from exc
+        raise RuntimeError(_LocalizedErrorMessage("runtime.mcp_dependency")) from exc
 
     transport = str(server_cfg.get("transport", "stdio")).lower()
     if transport == "stdio":
         command = str(server_cfg.get("command", "")).strip()
         if not command:
-            raise ValueError("stdio MCP server requires `command`.")
+            raise ValueError(_LocalizedErrorMessage("runtime.mcp_required", transport="stdio", field="command"))
         params = StdioServerParameters(
             command=command,
             args=[str(x) for x in server_cfg.get("args", [])],
@@ -120,7 +136,7 @@ async def _open_session(server_cfg: dict):
     if transport == "sse":
         url = str(server_cfg.get("url", "")).strip()
         if not url:
-            raise ValueError("sse MCP server requires `url`.")
+            raise ValueError(_LocalizedErrorMessage("runtime.mcp_required", transport="sse", field="url"))
         async with sse_client(
             url,
             headers=server_cfg.get("headers") if isinstance(server_cfg.get("headers"), dict) else None,
@@ -135,7 +151,7 @@ async def _open_session(server_cfg: dict):
     if transport in {"streamable_http", "http"}:
         url = str(server_cfg.get("url", "")).strip()
         if not url:
-            raise ValueError("streamable_http MCP server requires `url`.")
+            raise ValueError(_LocalizedErrorMessage("runtime.mcp_required", transport="streamable_http", field="url"))
         async with streamablehttp_client(
             url,
             headers=server_cfg.get("headers") if isinstance(server_cfg.get("headers"), dict) else None,
@@ -147,7 +163,7 @@ async def _open_session(server_cfg: dict):
                 yield session
         return
 
-    raise ValueError(f"Unsupported MCP transport: {transport}")
+    raise ValueError(_LocalizedErrorMessage("runtime.mcp_transport", transport=transport))
 
 
 def _tool_to_openai(server_id: str, mcp_tool: Any, index: int) -> tuple[dict, dict]:
@@ -183,6 +199,11 @@ async def _list_tools_async() -> tuple[list[dict], dict[str, dict]]:
             async with _open_session(server_cfg) as session:
                 result = await session.list_tools()
         except Exception as exc:
+            error = (
+                exc.args[0]
+                if len(exc.args) == 1 and isinstance(exc.args[0], _LocalizedErrorMessage)
+                else str(exc)
+            )
             public_name = _unique_name(f"mcp__{_sanitize(server_id)}__status", used_names)
             tools.append({
                 "type": "function",
@@ -195,7 +216,7 @@ async def _list_tools_async() -> tuple[list[dict], dict[str, dict]]:
             name_map[public_name] = {
                 "server_id": server_id,
                 "tool_name": "__status__",
-                "error": str(exc),
+                "error": error,
             }
             continue
         for idx, tool_obj in enumerate(getattr(result, "tools", []) or []):
@@ -231,16 +252,16 @@ async def _call_tool_async(public_name: str, arguments: dict | None) -> dict:
         _TOOLS_CACHE.update({"ts": time.monotonic(), "tools": tools, "map": name_map})
     meta = _TOOLS_CACHE.get("map", {}).get(public_name)
     if not meta:
-        return {"error": f"Unknown MCP tool: {public_name}"}
+        return {"error": t("runtime.mcp_unknown", name=public_name)}
     if meta.get("error"):
-        return {"error": meta["error"], "server": meta.get("server_id")}
+        return {"error": str(meta["error"]), "server": meta.get("server_id")}
     if meta.get("tool_name") == "__status__":
-        return {"error": meta.get("error", "MCP server unavailable"), "server": meta.get("server_id")}
+        return {"error": meta.get("error", t("runtime.mcp_unavailable")), "server": meta.get("server_id")}
 
     server_id = meta["server_id"]
     server_cfg = _enabled_servers().get(server_id)
     if not server_cfg:
-        return {"error": f"MCP server is disabled or missing: {server_id}"}
+        return {"error": t("runtime.mcp_disabled", name=server_id)}
 
     timeout = float(server_cfg.get("call_timeout", 120))
     async with _open_session(server_cfg) as session:

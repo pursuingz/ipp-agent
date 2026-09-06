@@ -52,6 +52,8 @@ import qrcode  # pip install qrcode[pil]
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from telecom_agent.paths import CONFIG_PATH
+from telecom_agent.config import ConfigStore
+from telecom_agent.i18n import t
 
 import agent
 
@@ -154,29 +156,23 @@ def do_login() -> tuple[str, str, str]:
     执行扫码登录流程，返回 (bot_token, account_id, user_id)。
     在终端打印二维码，等待用户扫码确认。
     """
-    print("\n正在获取微信登录二维码…")
+    print(t("bots.wechat.getting_qr"))
     resp = httpx.get(f"{ILINK_BASE}/ilink/bot/get_bot_qrcode?bot_type=3", timeout=15)
-    print(f"[debug] get_bot_qrcode HTTP {resp.status_code}")
-    print(f"[debug] get_bot_qrcode headers: {dict(resp.headers)}")
-    print(f"[debug] get_bot_qrcode body: {resp.text}")
     resp.raise_for_status()
     data = resp.json()
     qrcode_key = data["qrcode"]
     qrcode_url = data["qrcode_img_content"]
-    print(f"[debug] qrcode key: {qrcode_key}")
-    print(f"[debug] qrcode url: {qrcode_url}")
 
     # 在终端打印 ASCII 二维码
     qr = qrcode.QRCode(border=1)
     qr.add_data(qrcode_url)
     qr.make(fit=True)
-    print("\n请用微信扫描以下二维码（微信 → 搜一搜 → 扫一扫，或首页右上角+）：\n")
+    print(t("bots.wechat.scan_qr"))
     qr.print_ascii(invert=True)
-    print(f"\n二维码链接（可手动打开）：{qrcode_url}\n")
+    print(t("bots.wechat.qr_link", url=qrcode_url))
 
-    print("等待扫码确认…")
+    print(t("bots.wechat.waiting_scan"))
     poll_count = 0
-    last_status = None
     while True:
         poll_count += 1
         try:
@@ -188,51 +184,46 @@ def do_login() -> tuple[str, str, str]:
             try:
                 status = status_resp.json()
             except Exception:
-                print(f"[debug] poll #{poll_count} HTTP {status_resp.status_code} non-JSON body: {status_resp.text!r}")
+                logger.warning(t("bots.wechat.invalid_qr_response", attempt=poll_count, status=status_resp.status_code))
                 time.sleep(2)
                 continue
         except httpx.ReadTimeout:
             # 正常行为，继续轮询
             continue
         except Exception as e:
-            logger.warning(f"轮询扫码状态出错（继续重试）：{e}")
+            logger.warning(t("bots.wechat.qr_retry", error=e))
             time.sleep(2)
             continue
 
         s = status.get("status", "")
-        # 只在状态变化或异常时打印完整 body，避免刷屏
-        if s != last_status or s not in ("waiting", "scaned"):
-            print(f"[debug] poll #{poll_count} HTTP {status_resp.status_code} status={s!r} full body: {status}")
-            last_status = s
-
         if s == "scaned":
-            print("✅ 已扫码，请在手机上确认登录…")
+            print(t("bots.wechat.confirm_scan"))
         elif s == "confirmed":
             bot_token  = status["bot_token"]
             account_id = status.get("ilink_bot_id", "")
             user_id    = status.get("ilink_user_id", "")
-            print(f"\n✅ 登录成功！")
+            print(t("bots.wechat.logged_in"))
             return bot_token, account_id, user_id
         elif s == "expired":
-            raise RuntimeError("二维码已过期，请重新运行")
+            raise RuntimeError(t("bots.wechat.qr_expired"))
         time.sleep(2)
 
 
 # ── 配置读写 ──────────────────────────────────────────────────────────────────
 
 def _load_cfg() -> dict:
-    return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    store = ConfigStore()
+    store.reload_if_changed()
+    return store.raw()
 
 
 def _save_cfg(cfg: dict) -> None:
-    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    ConfigStore().update(cfg)
 
 
 def _save_wechat_fields(**kwargs) -> None:
     """更新 config.json 中的微信相关字段。"""
-    cfg = _load_cfg()
-    cfg.update(kwargs)
-    _save_cfg(cfg)
+    ConfigStore().update(kwargs)
 
 
 # ── 会话管理 ──────────────────────────────────────────────────────────────────
@@ -254,19 +245,17 @@ def _get_or_create_session() -> dict:
 
 
 def _init_messages(sess: dict) -> None:
-    if sess["messages"]:
-        return
-    sess["messages"].append({
-        "role": "system",
-        "content": agent.SYSTEM_PROMPT + agent.build_date_context(),
-    })
+    agent.refresh_system_prompt(
+        sess["messages"], agent.build_date_context(),
+        "\n\n## Runtime: WeChat Bot\nPython execution is unavailable here; "
+        "only the local host terminal can approve exact code.",
+    )
 
 
 def _capture_turn(sess: dict, user_text: str) -> str:
     """运行一轮对话，返回 Agent 回复文本。"""
     _init_messages(sess)
-    if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context()
+    turn_start = len(sess["messages"])
     sess["messages"].append({"role": "user", "content": user_text})
 
     buf = io.StringIO()
@@ -281,20 +270,7 @@ def _capture_turn(sess: dict, user_text: str) -> str:
     finally:
         sys.stdout = old_stdout
 
-    raw   = buf.getvalue()
-    clean = _ANSI_RE.sub("", raw)
-    marker = "Agent: "
-    idx = clean.rfind(marker)
-    if idx == -1:
-        for m in reversed(sess["messages"]):
-            if m.get("role") == "assistant":
-                content = m.get("content", "")
-                if isinstance(content, str):
-                    return content.strip() or "(已完成)"
-                elif isinstance(content, list):
-                    return "\n".join(b.get("text", "") for b in content if b.get("type") == "text").strip() or "(已完成)"
-        return "(已完成)"
-    return clean[idx + len(marker):].strip()
+    return agent.get_turn_reply(sess["messages"], turn_start)
 
 
 def _model_supports_vision(model: str) -> bool:
@@ -308,8 +284,7 @@ def _model_supports_vision(model: str) -> bool:
 
 def _capture_turn_multimodal(sess: dict, content: list) -> str:
     _init_messages(sess)
-    if sess["messages"] and sess["messages"][0]["role"] == "system":
-        sess["messages"][0]["content"] = agent.SYSTEM_PROMPT + agent.build_date_context()
+    turn_start = len(sess["messages"])
     sess["messages"].append({"role": "user", "content": content})
 
     buf = io.StringIO()
@@ -324,20 +299,7 @@ def _capture_turn_multimodal(sess: dict, content: list) -> str:
     finally:
         sys.stdout = old_stdout
 
-    clean = _ANSI_RE.sub("", buf.getvalue())
-    marker = "Agent: "
-    idx = clean.rfind(marker)
-    if idx == -1:
-        for m in reversed(sess["messages"]):
-            if m.get("role") == "assistant":
-                c = m.get("content", "")
-                if isinstance(c, str):
-                    return c.strip() or "(已完成)"
-                if isinstance(c, list):
-                    texts = [b.get("text", "") for b in c if b.get("type") == "text"]
-                    return "\n".join(texts).strip() or "(已完成)"
-        return "(已完成)"
-    return clean[idx + len(marker):].strip()
+    return agent.get_turn_reply(sess["messages"], turn_start)
 
 
 def _guess_suffix_from_url(url: str, default: str = ".bin") -> str:
@@ -377,7 +339,7 @@ def _guess_suffix_from_content_type(content_type: str, media_type: str = "file")
 
 def _download_media(url: str, media_type: str = "file", filename: str = "") -> Path:
     if not url:
-        raise RuntimeError("附件下载地址为空")
+        raise RuntimeError(t("bots.wechat.empty_media_url"))
     resp = httpx.get(url, timeout=60, follow_redirects=True)
     resp.raise_for_status()
     name = (filename or "").strip()
@@ -478,21 +440,7 @@ def _extract_message_payload(item_list: list[dict]) -> tuple[str, dict | None]:
 
 
 def _build_parser_context(local_path: Path, media_type: str = "file", max_chars: int = 3000) -> tuple[str, str]:
-    def _infer_backend_missing(parse_result: dict) -> str:
-        text = " ".join(
-            [
-                str((parse_result or {}).get("error", "") or ""),
-                str((parse_result or {}).get("content", "") or ""),
-                " ".join(str(x) for x in ((parse_result or {}).get("warnings") or [])),
-            ]
-        ).lower()
-        if "pdf ocr backend missing" in text or "pypdfium2" in text:
-            return "pdf_ocr"
-        if "whisper backend is not installed" in text or "asr backend missing" in text:
-            return "whisper"
-        if "paddleocr backend is not installed" in text or "ocr backend missing" in text or "ppt ocr backend missing" in text:
-            return "paddleocr"
-        return ""
+    from telecom_agent.agent.tools import _detect_missing_parse_backend
 
     try:
         strategy = "auto"
@@ -517,23 +465,19 @@ def _build_parser_context(local_path: Path, media_type: str = "file", max_chars:
         if extracted:
             parser_name = parse_result.get("parser", "unknown")
             return (
-                f"\n\n以下是附件提取的文字内容（parser={parser_name}）：\n```\n{extracted[:max_chars]}\n```",
+                t("bots.media.extracted", parser=parser_name, content=extracted[:max_chars]),
                 "",
             )
         err = (parse_result or {}).get("error", "")
         warnings = (parse_result or {}).get("warnings") or []
-        backend = _infer_backend_missing(parse_result or {})
+        backend = _detect_missing_parse_backend(parse_result or {})
         if backend:
-            warn_text = "；".join(str(x) for x in warnings if x)
+            warn_text = "; ".join(str(x) for x in warnings if x)
             return (
-                (
-                    "\n\n[附件解析状态]\n"
-                    f"{warn_text or err or '检测到 OCR/ASR 解析模块缺失'}\n"
-                    f"建议：先询问用户是否安装解析模块；若用户同意，再调用 install_parse_backend(backend='{backend}') 安装后重试解析。"
-                ),
+                t("bots.media.missing_backend", detail=warn_text or err or t("bots.media.backend_unavailable"), backend=backend),
                 "",
             )
-        return "", (err or ("；".join(str(x) for x in warnings if x) or "解析结果为空"))
+        return "", (err or ("; ".join(str(x) for x in warnings if x) or t("bots.media.empty_parse")))
     except Exception as ex:
         return "", str(ex)
 
@@ -564,16 +508,16 @@ def handle_message(client: ILinkClient, msg: dict) -> None:
     )
 
     if text:
-        logger.info(f"收到消息 from={from_user[:8]}…：{text[:50]}")
+        logger.info(t("bots.wechat.received_text", user_id=from_user[:8]))
     else:
-        logger.info(f"收到媒体消息 from={from_user[:8]}…：{(media or {}).get('type', 'unknown')}")
+        logger.info(t("bots.wechat.received_media", user_id=from_user[:8], media_type=(media or {}).get("type", "unknown")))
 
     # 发送"正在输入"状态
     client.send_typing(ctx_token)
 
     # 调用 agent 处理
     if _reply_lock.locked():
-        client.send("⏳ 正在处理上一条消息，请稍候…", to_user_id=from_user, context_token=ctx_token)
+        client.send(t("bots.busy"), to_user_id=from_user, context_token=ctx_token)
         return
 
     with _reply_lock:
@@ -588,19 +532,15 @@ def handle_message(client: ILinkClient, msg: dict) -> None:
 
                 # Voice item may include platform STT text even when no direct media URL is exposed.
                 if media_type == "audio" and not media_url and stt_text:
-                    prompt = (
-                        "[用户发送了语音消息，平台转写如下]\n"
-                        f"{stt_text}\n\n"
-                        "请根据这段转写内容回答用户；若信息不足，再追问。"
-                    )
+                    prompt = t("bots.media.voice_transcript", text=stt_text)
                     if text:
-                        prompt += f"\n\n用户补充：{text}"
+                        prompt += t("bots.media.caption", text=text)
                     reply = _capture_turn(sess, prompt)
                     _send_chunks(client, reply, from_user, ctx_token)
                     return
 
                 if not media_url:
-                    raise RuntimeError("该媒体消息未提供可下载 URL（可能仅包含加密 CDN 引用）")
+                    raise RuntimeError(t("bots.wechat.unavailable_media_url"))
 
                 local_path = _download_media(
                     media_url,
@@ -614,7 +554,7 @@ def handle_message(client: ILinkClient, msg: dict) -> None:
                     if text:
                         content.append({"type": "text", "text": text})
                     else:
-                        content.append({"type": "text", "text": "用户发送了一张图片，请先描述图片内容，再回答用户问题。"})
+                        content.append({"type": "text", "text": t("bots.media.image_prompt")})
                     if agent._is_anthropic_model(model):
                         content.append({
                             "type": "image",
@@ -628,29 +568,23 @@ def handle_message(client: ILinkClient, msg: dict) -> None:
                     reply = _capture_turn_multimodal(sess, content)
                 else:
                     parsed_ctx, parse_err = _build_parser_context(local_path, media_type=media.get("type", "file"))
-                    user_text = (
-                        f"[用户通过微信发送了附件]\n"
-                        f"  类型：{media.get('type', 'file')}\n"
-                        f"  文件名：{local_path.name}\n"
-                        f"  本地路径：{local_path}\n"
-                        f"  文件大小：{local_path.stat().st_size // 1024} KB"
-                    )
+                    user_text = t("bots.wechat.file_context", media_type=media.get("type", "file"), name=local_path.name, path=local_path, size=local_path.stat().st_size // 1024)
                     if parsed_ctx:
                         user_text += parsed_ctx
                     else:
-                        user_text += f"\n\n（附件解析失败：{parse_err}）"
+                        user_text += t("bots.media.parse_error", error=parse_err)
                     if text:
-                        user_text += f"\n\n用户补充：{text}"
-                    user_text += "\n\n请根据已提取内容回答；若信息不足，再向用户追问。"
+                        user_text += t("bots.media.caption", text=text)
+                    user_text += t("bots.media.use_extracted")
                     reply = _capture_turn(sess, user_text)
             else:
                 reply = _capture_turn(sess, text)
             # 微信消息长度限制约 4096，超出则分段发送
             _send_chunks(client, reply, from_user, ctx_token)
         except Exception as e:
-            logger.error(f"处理消息时出错：{e}", exc_info=True)
+            logger.error(t("bots.error", error=e))
             try:
-                client.send(f"❌ 出错了：{e}", to_user_id=from_user, context_token=ctx_token)
+                client.send(t("bots.error", error=e), to_user_id=from_user, context_token=ctx_token)
             except Exception:
                 pass
 
@@ -670,7 +604,7 @@ def _send_chunks(client: ILinkClient, text: str, to_user: str, ctx_token: str,
 
 def run_bot(client: ILinkClient) -> None:
     """主消息循环：长轮询接收消息并处理。"""
-    logger.info("✅ 微信 bot 已启动，等待消息…")
+    logger.info(t("bots.wechat.started"))
     cfg = _load_cfg()
     to_user = cfg.get("wechat_to_user_id", "")
     ctx_token = cfg.get("wechat_context_token", "")
@@ -680,7 +614,7 @@ def run_bot(client: ILinkClient) -> None:
         startup_time = _dt.datetime.now().strftime("%H:%M")
         try:
             client.send(
-                f"✅ Telecom Agent 已上线  {startup_time}\n直接发消息开始对话。",
+                t("bots.wechat.online", time=startup_time),
                 to_user_id=to_user,
                 context_token=ctx_token,
             )
@@ -704,7 +638,7 @@ def run_bot(client: ILinkClient) -> None:
         except Exception as e:
             consecutive_errors += 1
             wait = min(5 * consecutive_errors, 60)
-            logger.warning(f"getupdates 出错（{consecutive_errors}次），{wait}s 后重试：{e}")
+            logger.warning(t("bots.wechat.poll_retry", count=consecutive_errors, seconds=wait, error=e))
             time.sleep(wait)
 
 
@@ -730,9 +664,9 @@ class WeChatBot:
         to    = cfg.get("wechat_to_user_id", "")
         ct    = cfg.get("wechat_context_token", "")
         if not token:
-            raise RuntimeError("config.json 中未找到 wechat_bot_token，请先运行 wechat_bot.py 扫码登录")
+            raise RuntimeError(t("bots.wechat.missing_token"))
         if not ct:
-            raise RuntimeError("未找到 wechat_context_token，请先让对方给 bot 发一条消息")
+            raise RuntimeError(t("bots.wechat.missing_context"))
         return cls(token, to, ct)
 
     def refresh_context_token(self) -> None:
@@ -765,16 +699,16 @@ def send_reminder_via_wechat(title: str, subtitle: str, body: str) -> None:
             text += f"\n{body}"
         bot.push(text)
     except Exception as e:
-        logger.warning(f"微信推送失败：{e}")
+        logger.warning(t("bots.wechat.push_error", error=e))
 
 
 # ── 入口 ──────────────────────────────────────────────────────────────────────
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Telecom Agent 微信 Bot (ilink 协议)")
-    parser.add_argument("--login",  action="store_true", help="强制重新扫码登录")
-    parser.add_argument("--test",   action="store_true", help="测试 token 连通性后退出")
-    parser.add_argument("--push",   metavar="MSG",       help="主动推送一条消息后退出")
+    parser = argparse.ArgumentParser(description=t("bots.wechat.description"))
+    parser.add_argument("--login", action="store_true", help=t("bots.wechat.login_help"))
+    parser.add_argument("--test", action="store_true", help=t("bots.wechat.test_help"))
+    parser.add_argument("--push", metavar="MSG", help=t("bots.wechat.push_help"))
     args = parser.parse_args()
 
     cfg = _load_cfg()
@@ -788,9 +722,9 @@ def main() -> None:
             wechat_account_id=account_id,
             wechat_user_id=user_id,
         )
-        print(f"token 已保存到 {CONFIG_PATH}")
-        print("\n⚠️  请用微信给你的 Bot 发一条任意消息，系统才能获取 context_token（首次必须）。")
-        print("之后就可以直接运行 python3 wechat_bot.py 了。\n")
+        print(t("bots.wechat.token_saved", path=CONFIG_PATH))
+        print(t("bots.wechat.first_message"))
+        print(t("bots.wechat.next_start"))
         # --login 模式只做扫码登录，保存完 token 后立即退出，不启动消息循环
         # 消息循环需要用户在 agent 外单独运行 python3 wechat_bot.py
         sys.exit(0)
@@ -801,9 +735,9 @@ def main() -> None:
     if args.test:
         try:
             msgs = client.get_updates()
-            print(f"✅ token 有效，长轮询返回 {len(msgs)} 条消息")
+            print(t("bots.wechat.token_valid", count=len(msgs)))
         except Exception as e:
-            print(f"❌ token 无效或网络错误：{e}")
+            print(t("bots.wechat.token_error", error=e))
             sys.exit(1)
         sys.exit(0)
 
@@ -813,8 +747,8 @@ def main() -> None:
         to    = cfg.get("wechat_to_user_id", "")
         ct    = cfg.get("wechat_context_token", "")
         if not to or not ct:
-            print("❌ 未找到 wechat_to_user_id 或 wechat_context_token")
-            print("   请先让用户给 bot 发一条消息，或先启动 bot 接收一次消息。")
+            print(t("bots.wechat.missing_recipient"))
+            print(t("bots.wechat.receive_first"))
             sys.exit(1)
         # 先刷新一次 context_token
         client.get_updates()
@@ -822,16 +756,16 @@ def main() -> None:
         ct   = cfg2.get("wechat_context_token", ct)
         to   = cfg2.get("wechat_to_user_id", to)
         _send_chunks(client, args.push, to, ct)
-        print("✅ 消息已发送")
+        print(t("bots.sent"))
         sys.exit(0)
 
     # ── 正常运行：启动消息循环 ────────────────────────────────────────────────
     cfg2 = _load_cfg()
     if not cfg2.get("wechat_context_token"):
-        print("⚠️  还没有 context_token。")
-        print("   请在微信里找到你刚才登录的 Bot（微信搜索「AI小助手」或你绑定的 bot 名），")
-        print("   给它发一条任意消息（如「你好」），bot 就会记录 context_token。")
-        print("   你也可以不管这个提示，直接等待——当用户发来第一条消息时会自动记录。\n")
+        print(t("bots.wechat.no_context_yet"))
+        print(t("bots.wechat.find_bot"))
+        print(t("bots.wechat.record_context"))
+        print(t("bots.wechat.wait_for_first"))
 
     run_bot(client)
 

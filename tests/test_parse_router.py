@@ -38,10 +38,12 @@ def test_parse_files_merge():
     assert "beta" in r["content"]
 
 
-def test_parse_file_missing():
+def test_parse_file_missing(monkeypatch):
+    from telecom_agent import i18n
+    monkeypatch.setattr(i18n, "_current", "en")
     r = parse_file("D:/__does_not_exist__.txt")
     assert r["ok"] is False
-    assert "文件不存在" in r["error"]
+    assert "File not found" in r["error"]
 
 
 def test_parse_pptx_xml():

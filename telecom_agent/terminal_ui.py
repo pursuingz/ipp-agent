@@ -4,6 +4,7 @@ import json
 import sys
 from typing import Any, Iterable
 
+from telecom_agent.i18n import t
 try:
     from rich.console import Console
     from rich.json import JSON
@@ -36,7 +37,7 @@ def print_status(label: str, ok: bool, detail: str = "") -> None:
         suffix = f" [dim]- {detail}[/dim]" if detail else ""
         _CONSOLE.print(f"{icon} [bold]{label}[/bold]{suffix}")
         return
-    status = "OK" if ok else "MISSING"
+    status = t("terminal.status.ok" if ok else "terminal.status.missing")
     suffix = f" - {detail}" if detail else ""
     print(f"[{status}] {label}{suffix}")
 

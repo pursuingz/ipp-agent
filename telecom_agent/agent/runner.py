@@ -24,6 +24,23 @@ from anthropic import Anthropic
 from telecom_agent.paths import AGENT_CONFIG_PATH, ENV_PATH
 from telecom_agent.terminal_ui import print_markdown_message, print_rule
 from telecom_agent.agent.prompts import _TOOL_LABELS
+from telecom_agent.i18n import t
+
+
+def get_turn_reply(messages: list, start: int = 0) -> str:
+    """Read model content, never parse localized terminal labels or progress."""
+    for message in reversed(messages[start:]):
+        role = message.get("role") if isinstance(message, dict) else getattr(message, "role", None)
+        if role != "assistant":
+            continue
+        content = message.get("content") if isinstance(message, dict) else getattr(message, "content", None)
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+        if isinstance(content, list):
+            text = "\n".join(block.get("text", "") for block in content if isinstance(block, dict) and block.get("type") == "text")
+            if text.strip():
+                return text.strip()
+    return t("bots.done")
 
 
 def _get_tools():
@@ -63,17 +80,17 @@ def _confirm_python_execution(args: dict) -> bool:
         and unicodedata.category(char).startswith("C")
         for char in code
     ):
-        print("\n[security] Python execution was blocked: code contains terminal control characters.")
+        print(t("agent.python.control_characters"))
         return False
-    print("\n[security] The agent requested arbitrary Python execution:")
-    print("----- code -----")
+    print(t("agent.python.request"))
+    print(t("agent.python.code_start"))
     print(code)
-    print("--- end code ---")
+    print(t("agent.python.code_end"))
     try:
-        answer = input("Execute this exact code? [y/N]: ").strip().lower()
+        answer = input(t("agent.python.confirm")).strip().lower()
     except (EOFError, KeyboardInterrupt):
         return False
-    return answer in {"y", "yes"}
+    return answer in {"y", "yes", "o", "oui", "是", "确认"}
 
 
 def _run_tool_call(name: str, args: dict, spinner: "Spinner") -> str:
@@ -230,7 +247,7 @@ def _stream_with_think_tags(stream, spinner: "Spinner") -> tuple[str, str, dict]
         if spinner._ansi():
             sys.stdout.write("\033[2m💭 ")  # 暗体灰字前缀（ANSI 支持时）
         else:
-            sys.stdout.write("💭 思考中：")   # Windows 纯文本前缀
+            sys.stdout.write(t("agent.thinking_prefix"))
         sys.stdout.flush()
         thinking_started = True
 
@@ -328,7 +345,7 @@ def _run_one_turn_openai(client: OpenAI, model: str, messages: list) -> None:
 
     while True:
         # ── 流式请求 ────────────────────────────────────────────────────────
-        spinner.start("等待响应…")
+        spinner.start(t("agent.waiting"))
         try:
             stream = client.chat.completions.create(
                 model=model, messages=messages, tools=_get_tools(), tool_choice="auto",
@@ -339,7 +356,7 @@ def _run_one_turn_openai(client: OpenAI, model: str, messages: list) -> None:
             err = str(e).lower()
             if "timeout" in err or "timed out" in err or "read" in err:
                 import time as _time
-                print(f"\r[提示] 网络超时，5 秒后重试…（{e}）")
+                print(t("agent.timeout_retry", error=e))
                 _time.sleep(5)
                 continue
             raise
@@ -352,7 +369,7 @@ def _run_one_turn_openai(client: OpenAI, model: str, messages: list) -> None:
 
         # ── 渲染正文（markdown）──────────────────────────────────────────
         if clean_content:
-            print_markdown_message("Agent", clean_content)
+            print_markdown_message(t("agent.role"), clean_content)
 
         # ── 纯文本回复（无工具调用）─────────────────────────────────────
         if not tool_calls_map:
@@ -438,7 +455,7 @@ def _run_one_turn_anthropic(client: Anthropic, model: str, messages: list) -> No
                 api_msgs.append({"role": m["role"], "content": non_empty})
             else:
                 api_msgs.append(m)
-        spinner.start("等待响应…")
+        spinner.start(t("agent.waiting"))
 
         # ── SSE 流式请求 ────────────────────────────────────────────────────
         content_blocks: list[dict] = []     # 最终 assistant 消息内容
@@ -485,7 +502,7 @@ def _run_one_turn_anthropic(client: Anthropic, model: str, messages: list) -> No
                             bidx  = ev.get("index", len(content_blocks))
                             if btype == "thinking":
                                 in_thinking = True
-                                spinner.start("思考中…")  # Spinner 替代，隐藏思维链内容
+                                spinner.start(t("agent.thinking"))
                                 content_blocks.append({"type": "thinking", "thinking": ""})
                             elif btype == "text":
                                 # 文字 block 开始：停止思考 Spinner，换一个等待 Spinner
@@ -493,7 +510,7 @@ def _run_one_turn_anthropic(client: Anthropic, model: str, messages: list) -> No
                                     spinner.stop()
                                     in_thinking = False
                                 in_text = True
-                                spinner.start("处理中…")
+                                spinner.start(t("agent.processing"))
                                 content_blocks.append({"type": "text", "text": ""})
                             elif btype == "tool_use":
                                 content_blocks.append({
@@ -555,7 +572,7 @@ def _run_one_turn_anthropic(client: Anthropic, model: str, messages: list) -> No
                 sys.stdout.write("\033[0m\n")
                 sys.stdout.flush()
             import time as _time
-            print(f"\r[提示] 网络连接失败，5 秒后重试…（{type(e).__name__}: {e}）")
+            print(t("agent.network_retry", error_type=type(e).__name__, error=e))
             _time.sleep(5)
             continue
         except Exception as e:
@@ -564,7 +581,7 @@ def _run_one_turn_anthropic(client: Anthropic, model: str, messages: list) -> No
                 sys.stdout.write("\033[0m\n")
                 sys.stdout.flush()
             # 对于非预期异常，打印错误但不退出聊天循环
-            print(f"\r[错误] 请求失败：{type(e).__name__}: {e}")
+            print(t("agent.request_failed", error_type=type(e).__name__, error=e))
             return  # 返回到 chat_loop，让用户重新输入
         finally:
             spinner.stop()
@@ -575,7 +592,7 @@ def _run_one_turn_anthropic(client: Anthropic, model: str, messages: list) -> No
             in_thinking = False
         if in_text and full_text:
             spinner.stop()  # 停止"处理中…" spinner，再渲染正文
-            print_markdown_message("Agent", full_text)
+            print_markdown_message(t("agent.role"), full_text)
         elif in_text:
             spinner.stop()
 
@@ -584,14 +601,14 @@ def _run_one_turn_anthropic(client: Anthropic, model: str, messages: list) -> No
             import time as _time
             msg = (error_payload.get("message") or str(error_payload))[:200]
             if "overload" in msg.lower() or "过载" in msg:
-                print(f"\r[提示] 模型过载，10 秒后重试…")
+                print(t("agent.overloaded_retry"))
                 _time.sleep(10)
                 continue
             if error_payload.get("type") == "invalid_request_error" and "500" in str(error_payload):
                 import time as _time
                 _time.sleep(5)
                 continue
-            raise RuntimeError(f"Anthropic API 错误: {msg}")
+            raise RuntimeError(t("agent.anthropic_error", error=msg))
 
         # ── 判断是否有工具调用 ────────────────────────────────────────────
         has_tool_use = any(b.get("type") == "tool_use" for b in content_blocks)

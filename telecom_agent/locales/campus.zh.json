@@ -1,0 +1,21 @@
+{
+  "campus.auth.unsupported_sso": "学校 '{school}' 的 SSO 适配器 '{sso}' 尚未实现",
+  "campus.auth.missing_moodle": "学校 '{school}' 缺少 Moodle base_url/saml_idp 配置",
+  "campus.auth.missing_credentials": "学校 '{school}' 缺少登录凭证（请在 .env 中设置 {prefix}_USERNAME/PASSWORD）",
+  "campus.auth.missing_form": "未找到学校 '{school}' 的 cerbère 登录表单（可能需要 2FA 或页面已变更）：{details}",
+  "campus.auth.launch_status": "    诊断：launch.php status={status}, has_location={has_location}",
+  "campus.auth.launch_failed": "    诊断：获取启动 token 失败：{details}",
+  "campus.auth.synapses_skipped": "    诊断：已跳过 SynapseS 登录：{details}",
+  "campus.aggregate.skipping": "[{service}] 跳过学校 '{school}'：{details}",
+  "campus.moodle.request_failed": "Moodle 请求失败：{details}",
+  "campus.moodle.auth_failed": "Moodle 身份验证失败：{details}",
+  "campus.moodle.api_failed": "Moodle API 错误（{code}）：{details}",
+  "campus.moodle.missing_token": "学校 '{school}' 缺少 Moodle WS token；请运行 `telecom-agent login --school {school}`",
+  "campus.synapses.request_failed": "SynapseS 请求失败：{details}",
+  "campus.synapses.redirect": "SynapseS 会话未通过身份验证（HTTP {status} 重定向至 /login）；请运行 `telecom-agent login`",
+  "campus.synapses.missing_url": "学校 '{school}' 未配置 SynapseS base_url；请运行 `telecom-agent login --school {school}`",
+  "campus.synapses.missing_cookies": "学校 '{school}' 缺少 SynapseS 会话 cookie；请运行 `telecom-agent login --school {school}`",
+  "campus.synapses.invalid_json": "学校 '{school}' 的 SynapseS 课表响应不是 JSON",
+  "campus.synapses.invalid_list": "学校 '{school}' 的 SynapseS 课表响应不是 JSON 列表",
+  "campus.synapses.no_enrollments": "学校 '{school}' 的 SynapseS 会话未通过身份验证（首页未显示任何注册信息）；请运行 `telecom-agent login --school {school}`"
+}

@@ -11,6 +11,7 @@ from telecom_agent.campus.moodle import (
     moodle_ddls,
 )
 from telecom_agent.campus.session import load_session
+from telecom_agent.i18n import t
 
 if TYPE_CHECKING:
     from telecom_agent.campus.schools import School
@@ -55,7 +56,7 @@ def collect_ddls(
             )
             accumulated.extend(items)
         except (MoodleAuthError, MoodleWSError) as exc:
-            print(f"[ddl] skipping '{school.id}': {exc}")
+            print(t("campus.aggregate.skipping", service="ddl", school=school.id, details=str(exc)))
             continue
 
     accumulated.sort(key=lambda x: x["due"])

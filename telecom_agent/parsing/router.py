@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Callable
 from xml.etree import ElementTree as ET
 
+from telecom_agent.i18n import t
+
 
 TEXT_SUFFIXES = {
     ".txt", ".md", ".markdown", ".rst", ".log", ".ini", ".cfg", ".conf",
@@ -59,7 +61,8 @@ def _result_ok(
     }
 
 
-def _result_err(path: Path, error: str, warnings: list[str] | None = None) -> dict:
+def _result_err(path: Path, error: str, warnings: list[str] | None = None,
+                *, missing_backend: str | None = None) -> dict:
     return {
         "ok": False,
         "file": path.name,
@@ -67,16 +70,19 @@ def _result_err(path: Path, error: str, warnings: list[str] | None = None) -> di
         "suffix": path.suffix.lower(),
         "error": error,
         "warnings": warnings or [],
+        **({"missing_backend": missing_backend} if missing_backend else {}),
     }
 
 
-def _append_warning(result: dict, warning: str) -> dict:
+def _append_warning(result: dict, warning: str, *, missing_backend: str | None = None) -> dict:
     warnings = result.get("warnings")
     if not isinstance(warnings, list):
         warnings = []
     if warning not in warnings:
         warnings.append(warning)
     result["warnings"] = warnings
+    if missing_backend:
+        result["missing_backend"] = missing_backend
     return result
 
 
@@ -106,7 +112,7 @@ def _parse_pdf_pypdf(path: Path, max_chars: int, start_page: int = 1) -> dict:
         text = (reader.pages[page_idx].extract_text() or "").strip()
         if not text:
             continue
-        block = f"【第 {page_num} 页】\n{text}\n\n"
+        block = t("runtime.page", number=page_num) + f"\n{text}\n\n"
         if chars + len(block) > max_chars:
             remain = max(0, max_chars - chars)
             if remain > 0:
@@ -161,7 +167,7 @@ def _parse_text(path: Path, max_chars: int) -> dict:
             for i, row in enumerate(reader):
                 lines.append(" | ".join(c.strip() for c in row))
                 if i >= 500:
-                    lines.append("... (rows truncated)")
+                    lines.append(t("runtime.rows_truncated"))
                     break
         return _result_ok(path, "csv", "\n".join(lines), max_chars)
 
@@ -196,9 +202,9 @@ def _parse_zip(path: Path, max_chars: int) -> dict:
         for idx, name in enumerate(names):
             entries.append(name)
             if idx >= 199:
-                entries.append("... (entries truncated)")
+                entries.append(t("runtime.entries_truncated"))
                 break
-    content = "ZIP archive entries:\n" + "\n".join(entries)
+    content = t("runtime.zip_entries") + "\n" + "\n".join(entries)
     return _result_ok(path, "zip_index", content, max_chars, meta={"entry_count": len(entries)})
 
 
@@ -221,9 +227,9 @@ def _parse_pptx_xml(path: Path, max_chars: int) -> dict:
                 slides.append((slide_idx, "\n".join(texts)))
 
     if not slides:
-        return _result_ok(path, "pptx_xml", "", max_chars, warnings=["No slide text found"])
+        return _result_ok(path, "pptx_xml", "", max_chars, warnings=[t("runtime.no_slides")])
 
-    content = "\n\n".join(f"【第 {idx} 页】\n{text}" for idx, text in slides)
+    content = "\n\n".join(t("runtime.page", number=idx) + f"\n{text}" for idx, text in slides)
     return _result_ok(path, "pptx_xml", content, max_chars, meta={"slide_count": len(slides)})
 
 
@@ -324,7 +330,7 @@ def _parse_pdf_ocr(path: Path, max_chars: int, start_page: int = 1) -> dict:
     with pdfium.PdfDocument(str(path)) as doc:
         total_pages = len(doc)
         if total_pages == 0:
-            return _result_ok(path, "pdf_ocr", "", max_chars, warnings=["PDF has zero pages"], meta={"total_pages": 0})
+            return _result_ok(path, "pdf_ocr", "", max_chars, warnings=[t("runtime.no_pdf_pages")], meta={"total_pages": 0})
 
         ocr = _make_paddle_ocr()
         blocks: list[str] = []
@@ -357,7 +363,7 @@ def _parse_pdf_ocr(path: Path, max_chars: int, start_page: int = 1) -> dict:
                     pass
 
             if page_texts:
-                blocks.append(f"[Page {page_no}]\n" + "\n".join(page_texts))
+                blocks.append(t("runtime.page", number=page_no) + "\n" + "\n".join(page_texts))
 
         return _result_ok(
             path,
@@ -377,7 +383,7 @@ def _parse_pptx_ocr_images(path: Path, max_chars: int) -> dict:
                 media_names.append(name)
 
         if not media_names:
-            return _result_ok(path, "pptx_ocr", "", max_chars, warnings=["No PPT media images found"])
+            return _result_ok(path, "pptx_ocr", "", max_chars, warnings=[t("runtime.no_media")])
 
         ocr = _make_paddle_ocr()
         blocks: list[str] = []
@@ -389,7 +395,7 @@ def _parse_pptx_ocr_images(path: Path, max_chars: int) -> dict:
                 fp.flush()
                 texts = _run_paddle_ocr_texts(ocr, fp.name)
             if texts:
-                blocks.append(f"[Media {idx}: {Path(name).name}]\n" + "\n".join(texts))
+                blocks.append(t("runtime.media", number=idx, name=Path(name).name) + "\n" + "\n".join(texts))
 
     return _result_ok(path, "pptx_ocr", "\n\n".join(blocks).strip(), max_chars, meta={"media_count": len(media_names)})
 
@@ -401,7 +407,7 @@ def _parse_image_paddleocr(path: Path, max_chars: int) -> dict:
 
 
 def _parse_image_stub(path: Path, max_chars: int, reason: str) -> dict:
-    return _result_ok(
+    result = _result_ok(
         path,
         "image_stub",
         f"[image] {path.name}\n{reason}",
@@ -409,6 +415,8 @@ def _parse_image_stub(path: Path, max_chars: int, reason: str) -> dict:
         warnings=[reason],
         meta={"media_type": "image"},
     )
+    result["missing_backend"] = "paddleocr"
+    return result
 
 
 def _parse_audio_whisper(path: Path, max_chars: int) -> dict:
@@ -421,7 +429,7 @@ def _parse_audio_whisper(path: Path, max_chars: int) -> dict:
 
 
 def _parse_audio_stub(path: Path, max_chars: int, reason: str) -> dict:
-    return _result_ok(
+    result = _result_ok(
         path,
         "audio_stub",
         f"[audio] {path.name}\n{reason}",
@@ -429,10 +437,12 @@ def _parse_audio_stub(path: Path, max_chars: int, reason: str) -> dict:
         warnings=[reason],
         meta={"media_type": "audio"},
     )
+    result["missing_backend"] = "whisper"
+    return result
 
 
 def _parse_video_stub(path: Path, max_chars: int) -> dict:
-    reason = "Video parsing is not enabled. Extract audio first, then parse the audio file."
+    reason = t("runtime.video_disabled")
     return _result_ok(
         path,
         "video_stub",
@@ -445,15 +455,15 @@ def _parse_video_stub(path: Path, max_chars: int) -> dict:
 
 def _maybe_parse_docling(path: Path, max_chars: int) -> dict:
     if not _has_module("docling"):
-        return _result_err(path, "docling backend is not installed")
-    reason = "docling backend is detected but not wired in this runtime build."
+        return _result_err(path, t("runtime.backend_missing", backend="docling"))
+    reason = t("runtime.backend_unwired", backend="docling")
     return _result_err(path, reason, warnings=[reason])
 
 
 def _maybe_parse_mineru(path: Path, max_chars: int) -> dict:
     if not _has_module("mineru"):
-        return _result_err(path, "mineru backend is not installed")
-    reason = "mineru backend is detected but not wired in this runtime build."
+        return _result_err(path, t("runtime.backend_missing", backend="mineru"))
+    reason = t("runtime.backend_unwired", backend="mineru")
     return _result_err(path, reason, warnings=[reason])
 
 
@@ -465,9 +475,9 @@ def parse_file(
 ) -> dict:
     path = Path(file_path)
     if not path.exists():
-        return {"ok": False, "error": f"文件不存在: {file_path}"}
+        return {"ok": False, "error": t("runtime.file_missing", path=file_path)}
     if not path.is_file():
-        return {"ok": False, "error": f"路径不是文件: {file_path}"}
+        return {"ok": False, "error": t("runtime.not_file", path=file_path)}
 
     suffix = path.suffix.lower()
     selected = (strategy or "auto").strip().lower()
@@ -477,14 +487,14 @@ def parse_file(
         try:
             return fn()
         except Exception as e:
-            return _result_err(path, str(e))
+            return _result_err(path, t("runtime.parse_failed", detail=str(e)))
 
     # explicit strategy
     if selected == "legacy":
-        return _result_err(path, "legacy strategy should be handled by caller")
+        return _result_err(path, t("runtime.legacy_strategy"))
     if selected == "markitdown":
         if not _has_module("markitdown"):
-            return _result_err(path, "markitdown backend is not installed")
+            return _result_err(path, t("runtime.backend_missing", backend="markitdown"))
         return _run(lambda: _parse_markitdown(path, max_chars))
     if selected == "docling":
         return _run(lambda: _maybe_parse_docling(path, max_chars))
@@ -492,15 +502,15 @@ def parse_file(
         return _run(lambda: _maybe_parse_mineru(path, max_chars))
     if selected == "paddleocr":
         if not _has_module("paddleocr"):
-            return _result_err(path, "paddleocr backend is not installed")
+            return _result_err(path, t("runtime.backend_missing", backend="paddleocr"), missing_backend="paddleocr")
         return _run(lambda: _parse_image_paddleocr(path, max_chars))
     if selected == "whisper":
         if not _has_module("whisper"):
-            return _result_err(path, "whisper backend is not installed")
+            return _result_err(path, t("runtime.backend_missing", backend="whisper"), missing_backend="whisper")
         return _run(lambda: _parse_audio_whisper(path, max_chars))
     if selected == "pdf_ocr":
         if not _has_module("paddleocr") or not _has_module("pypdfium2"):
-            return _result_err(path, "pdf_ocr backend is not installed (requires paddleocr + pypdfium2)")
+            return _result_err(path, t("runtime.pdf_dependencies"), missing_backend="pdf_ocr")
         return _run(lambda: _parse_pdf_ocr(path, max_chars, start_page=start_page))
 
     # auto routing
@@ -515,7 +525,7 @@ def parse_file(
             if ocr.get("ok") and str(ocr.get("content", "")).strip():
                 return _append_warning(ocr, "text_extraction_empty_fallback_to_pdf_ocr")
             return _append_warning(base, "text_extraction_empty_and_pdf_ocr_no_text")
-        return _append_warning(base, "PDF OCR backend missing: install paddleocr and pypdfium2, then retry.")
+        return _append_warning(base, t("runtime.pdf_ocr_missing"), missing_backend="pdf_ocr")
     if suffix in {".html", ".htm"}:
         return _run(lambda: _parse_html(path, max_chars))
     if suffix in {".docx", ".doc"}:
@@ -536,22 +546,22 @@ def parse_file(
             if ocr.get("ok") and str(ocr.get("content", "")).strip():
                 return _append_warning(ocr, "slide_text_empty_fallback_to_pptx_ocr")
             return _append_warning(base, "slide_text_empty_and_pptx_ocr_no_text")
-        return _append_warning(base, "PPT OCR backend missing: install paddleocr, then retry.")
+        return _append_warning(base, t("runtime.ppt_ocr_missing"), missing_backend="paddleocr")
     if suffix in IMAGE_SUFFIXES:
         if _has_module("paddleocr"):
             return _run(lambda: _parse_image_paddleocr(path, max_chars))
-        return _parse_image_stub(path, max_chars, "OCR backend missing: install paddleocr to extract text.")
+        return _parse_image_stub(path, max_chars, t("runtime.ocr_missing"))
     if suffix in AUDIO_SUFFIXES:
         if _has_module("whisper"):
             return _run(lambda: _parse_audio_whisper(path, max_chars))
-        return _parse_audio_stub(path, max_chars, "ASR backend missing: install whisper for transcription.")
+        return _parse_audio_stub(path, max_chars, t("runtime.asr_missing"))
     if suffix in VIDEO_SUFFIXES:
         return _parse_video_stub(path, max_chars)
 
     # optional catch-all
     if _has_module("markitdown"):
         return _run(lambda: _parse_markitdown(path, max_chars))
-    return _result_err(path, f"不支持的文件类型: {suffix or '[no extension]'}")
+    return _result_err(path, t("runtime.file_type", suffix=suffix or t("runtime.no_extension")))
 
 
 def parse_files(
@@ -562,7 +572,7 @@ def parse_files(
     strategy: str = "auto",
 ) -> dict:
     if not isinstance(file_paths, list) or not file_paths:
-        return {"ok": False, "error": "file_paths 不能为空"}
+        return {"ok": False, "error": t("runtime.paths_empty")}
 
     merged: list[str] = []
     items: list[dict] = []

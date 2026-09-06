@@ -1,4 +1,6 @@
 {
+  "language.confirmed": "已选择简体中文。\n现在开始配置 Telecom Agent。",
+  "language.save_failed": "无法保存语言设置，配置已停止。请检查配置目录的访问权限后重试。",
   "cli.ready": "已就绪，请输入消息。",
   "cli.unknown_backend": "未知后端：{name}",
   "cli.no_api_key": "未配置 LLM API 密钥。请运行 `telecom-agent setup`。",

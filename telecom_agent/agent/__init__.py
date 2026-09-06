@@ -1,6 +1,6 @@
 """telecom_agent/agent/__init__.py — 统一导出接口。"""
 from telecom_agent.agent.prompts import (
-    SYSTEM_PROMPT, _TOOL_LABELS, build_system_prompt, build_date_context,
+    SYSTEM_PROMPT, _TOOL_LABELS, build_system_prompt, build_date_context, refresh_system_prompt,
 )
 from telecom_agent.agent.tools import (
     TOOLS, run_tool,
@@ -21,7 +21,7 @@ from telecom_agent.agent.tools import (
 from telecom_agent.agent.runner import (
     Spinner, _make_client, _is_anthropic_model, _anthropic_tools,
     _run_one_turn, _run_one_turn_openai, _run_one_turn_anthropic,
-    _stream_with_think_tags, _ANSI_OK,
+    _stream_with_think_tags, _ANSI_OK, get_turn_reply,
 )
 from telecom_agent.agent.chat_loop import (
     load_agent_config, setup_agent_config, chat_loop, main,

@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Telecom Agent · 配置中心</title>
+  <title data-i18n="web.page.title">Telecom Agent</title>
+  <!--WEB_LOCALE_BOOTSTRAP-->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='%235c6ef0'/><stop offset='100%25' stop-color='%238b5cf6'/></linearGradient></defs><rect width='64' height='64' rx='14' fill='url(%23g)'/><text x='32' y='43' text-anchor='middle' font-family='-apple-system,SF Pro Display,sans-serif' font-size='30' font-weight='700' fill='white'>T</text></svg>">
   <!-- KaTeX -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
@@ -91,7 +92,7 @@
       margin-top: 16px;
     }
 
-    .status-list-title { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 10px; }
+    .status-list-title { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 0; margin-bottom: 10px; }
 
     .status-item {
       display: flex;
@@ -169,6 +170,7 @@
     input[type="text"],
     input[type="password"],
     input[type="url"],
+    input[type="email"],
     select,
     textarea {
       width: 100%;
@@ -213,7 +215,8 @@
       cursor: pointer;
       border: none;
       transition: background .15s, opacity .15s;
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
       font-family: inherit;
     }
 
@@ -635,7 +638,7 @@
       color: var(--text3);
       font-size: 11px;
       text-transform: uppercase;
-      letter-spacing: .5px;
+      letter-spacing: 0;
       margin: 6px 0 2px;
     }
 
@@ -670,12 +673,30 @@
     }
 
     /* ── Responsive ── */
+    .language-setting { padding: 16px 20px 0; }
+    .nav-icon { flex-shrink: 0; }
+    .nav-item span, .field, .input-row input, .input-row select { min-width: 0; }
+    .btn-group, .card-title, .chat-toolbar { flex-wrap: wrap; }
+    .card-title, .page-desc, .info-box, .test-result, .tool-card { overflow-wrap: anywhere; }
+    .btn { justify-content: center; max-width: 100%; }
+    .chat-model-tag { min-width: 0; overflow-wrap: anywhere; }
+    .toast-container { max-width: calc(100vw - 32px); }
+    .toast { overflow-wrap: anywhere; }
+    .tool-name { overflow-wrap: anywhere; }
     @media (max-width: 600px) {
       .layout { grid-template-columns: 1fr; }
       .sidebar { position: static; height: auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 12px; }
       .sidebar-brand { padding: 0; border: none; margin: 0 8px 0 0; }
       .status-list { display: none; }
       .main { padding: 20px 16px; }
+      .sidebar nav { display: flex; flex-wrap: wrap; width: 100%; }
+      .nav-item { padding: 8px 10px; }
+      .language-setting { padding: 4px 0; width: 100%; max-width: 260px; }
+      .card { padding: 18px; }
+      .toggle-wrap { margin-left: auto; }
+      .chat-input-area { gap: 6px; }
+      .chat-input-area .btn-primary { padding: 10px 12px; }
+      #page-chat { height: 75vh; min-height: 380px; }
     }
   </style>
 </head>
@@ -686,34 +707,43 @@
   <aside class="sidebar">
     <div class="sidebar-brand">
       <div class="mark">Telecom Agent</div>
-      <div class="sub">配置中心</div>
+      <div class="sub" data-i18n="web.settings.title"></div>
     </div>
 
     <nav>
       <div class="nav-item active" data-page="api">
         <span class="nav-icon">🔑</span>
-        <span>大模型 API</span>
+        <span data-i18n="web.nav.api"></span>
       </div>
       <div class="nav-item" data-page="credentials">
         <span class="nav-icon">🎓</span>
-        <span>校园凭据</span>
+        <span data-i18n="web.nav.credentials"></span>
       </div>
       <div class="nav-item" data-page="push">
         <span class="nav-icon">📲</span>
-        <span>推送配置</span>
+        <span data-i18n="web.nav.push"></span>
       </div>
       <div class="nav-item" data-page="chat">
         <span class="nav-icon">💬</span>
-        <span>与 Agent 聊天</span>
+        <span data-i18n="web.nav.chat"></span>
       </div>
     </nav>
 
+    <div class="language-setting">
+      <label for="language-select" data-i18n="web.language.label"></label>
+      <select id="language-select" onchange="saveLanguage()">
+        <option value="en" lang="en" data-i18n="web.language.en"></option>
+        <option value="fr" lang="fr" data-i18n="web.language.fr"></option>
+        <option value="zh" lang="zh-CN" data-i18n="web.language.zh"></option>
+      </select>
+    </div>
+
     <div class="status-list">
-      <div class="status-list-title">配置状态</div>
-      <div class="status-item"><div class="dot miss" id="st-api"></div><span>大模型 API</span></div>
-      <div class="status-item"><div class="dot miss" id="st-campus"></div><span>校园账号</span></div>
-      <div class="status-item"><div class="dot miss" id="st-email"></div><span>邮箱</span></div>
-      <div class="status-item"><div class="dot miss" id="st-wechat"></div><span>微信 Bot</span></div>
+      <div class="status-list-title" data-i18n="web.status.title"></div>
+      <div class="status-item"><div class="dot miss" id="st-api"></div><span data-i18n="web.nav.api"></span></div>
+      <div class="status-item"><div class="dot miss" id="st-campus"></div><span data-i18n="web.status.campus"></span></div>
+      <div class="status-item"><div class="dot miss" id="st-email"></div><span data-i18n="web.status.email"></span></div>
+      <div class="status-item"><div class="dot miss" id="st-wechat"></div><span data-i18n="web.status.wechat"></span></div>
       <div class="status-item"><div class="dot miss" id="st-telegram"></div><span>Telegram</span></div>
     </div>
   </aside>
@@ -724,43 +754,41 @@
     <!-- ── Page: API ── -->
     <div class="page active" id="page-api">
       <div class="page-header">
-        <div class="page-title">大模型 API 配置</div>
-        <div class="page-desc">配置用于对话和工具调用的 LLM API，可使用 DeepSeek、OpenAI、Anthropic 或兼容接口。</div>
+        <div class="page-title" data-i18n="web.api.title"></div>
+        <div class="page-desc" data-i18n="web.api.description"></div>
       </div>
 
       <div class="card">
-        <div class="card-title">🔑 API 配置</div>
+        <div class="card-title">🔑 <span data-i18n="web.api.card"></span></div>
 
-        <div class="info-box">
-          API Key 仅保存在本机。选择预设会填入推荐的 Base URL 和默认模型，也可以使用自定义 OpenAI 兼容接口。
-        </div>
+        <div class="info-box" data-i18n="web.api.info"></div>
 
         <div class="field">
-          <label>API 提供商</label>
+          <label for="provider" data-i18n="web.api.provider"></label>
           <select id="provider">
             <option value="deepseek">DeepSeek</option>
             <option value="openai">OpenAI</option>
             <option value="anthropic">Anthropic (Claude)</option>
-            <option value="custom">自定义</option>
+            <option value="custom" data-i18n="web.provider.custom"></option>
           </select>
         </div>
 
         <div class="field">
-          <label>API Key</label>
+          <label for="api-key" data-i18n="web.api.key"></label>
           <div class="pass-wrap">
-            <input type="password" id="api-key" placeholder="粘贴你的 API Key…" autocomplete="off">
-            <button class="pass-toggle" onclick="togglePass('api-key', this)" title="显示/隐藏">👁</button>
+            <input type="password" id="api-key" data-i18n-placeholder="web.api.key_placeholder" autocomplete="off">
+            <button class="pass-toggle" onclick="togglePass('api-key', this)" data-i18n-title="web.action.toggle_password">👁</button>
           </div>
         </div>
 
         <div class="field">
-          <label>Base URL <span class="label-hint">选择预设后自动填充</span></label>
+          <label for="base-url"><span data-i18n="web.api.base_url"></span> <span class="label-hint" data-i18n="web.api.base_hint"></span></label>
           <input type="url" id="base-url" placeholder="https://…">
         </div>
 
         <div class="field">
-          <label>模型名 <span class="label-hint">也可直接手动填写</span></label>
-          <input type="text" id="model" placeholder="例如 deepseek-chat">
+          <label for="model"><span data-i18n="web.api.model"></span> <span class="label-hint" data-i18n="web.api.model_hint"></span></label>
+          <input type="text" id="model" data-i18n-placeholder="web.api.model_placeholder">
         </div>
 
         <!-- 测试连接 -->
@@ -768,10 +796,10 @@
 
         <div class="btn-group">
           <button class="btn btn-secondary" id="btn-test" onclick="testApi()">
-            🔍 测试连接
+            🔍 <span data-i18n="web.api.test"></span>
           </button>
           <button class="btn btn-primary" onclick="saveApi()">
-            保存 API 配置
+            <span data-i18n="web.api.save"></span>
           </button>
         </div>
       </div>
@@ -780,48 +808,44 @@
     <!-- ── Page: Credentials ── -->
     <div class="page" id="page-credentials">
       <div class="page-header">
-        <div class="page-title">校园凭据</div>
-        <div class="page-desc">配置 Télécom Paris SSO 与邮箱凭据。所有凭据仅保存在本机，不上传。</div>
+        <div class="page-title" data-i18n="web.credentials.title"></div>
+        <div class="page-desc" data-i18n="web.credentials.description"></div>
       </div>
 
       <!-- Telecom Paris SSO -->
       <div class="card">
         <div class="card-title">🎓 Télécom Paris SSO</div>
-        <div class="info-box">
-          用于通过 cerbère 登录 Moodle 和 SynapseS。保存后运行 <code>telecom-agent login</code> 建立校园会话。
+        <div class="info-box" data-i18n-html="web.credentials.sso_info"></div>
+        <div class="field">
+          <label for="school-username"><span data-i18n="web.credentials.username"></span> <span class="label-hint" data-i18n="web.credentials.username_hint"></span></label>
+          <input type="text" id="school-username" data-i18n-placeholder="web.credentials.username_placeholder" autocomplete="username">
         </div>
         <div class="field">
-          <label>学校登录名 <span class="label-hint">通常形如 abc-26</span></label>
-          <input type="text" id="school-username" placeholder="例如 abc-26" autocomplete="username">
-        </div>
-        <div class="field">
-          <label>学校密码</label>
+          <label for="school-password" data-i18n="web.credentials.password"></label>
           <div class="pass-wrap">
             <input type="password" id="school-password" placeholder="••••••••" autocomplete="current-password">
-            <button class="pass-toggle" onclick="togglePass('school-password', this)" title="显示/隐藏">👁</button>
+            <button class="pass-toggle" onclick="togglePass('school-password', this)" data-i18n-title="web.action.toggle_password">👁</button>
           </div>
         </div>
       </div>
 
       <!-- Telecom Paris mailbox -->
       <div class="card">
-        <div class="card-title">✉️ Télécom Paris 邮箱 <span class="label-hint">可选</span></div>
-        <div class="info-box">
-          邮箱地址通常与 SSO 登录名不同，应填写完整地址，例如 firstname.lastname@telecom-paris.fr。
-        </div>
+        <div class="card-title">✉️ <span data-i18n="web.credentials.mailbox"></span> <span class="label-hint" data-i18n="web.credentials.optional"></span></div>
+        <div class="info-box" data-i18n="web.credentials.mail_info"></div>
         <div class="field">
-          <label>邮箱地址</label>
+          <label for="email-username" data-i18n="web.credentials.email"></label>
           <input type="email" id="email-username" placeholder="firstname.lastname@telecom-paris.fr" autocomplete="email">
         </div>
         <div class="field">
-          <label>邮箱密码</label>
+          <label for="email-password" data-i18n="web.credentials.email_password"></label>
           <div class="pass-wrap">
             <input type="password" id="email-password" placeholder="••••••••" autocomplete="current-password">
-            <button class="pass-toggle" onclick="togglePass('email-password', this)" title="显示/隐藏">👁</button>
+            <button class="pass-toggle" onclick="togglePass('email-password', this)" data-i18n-title="web.action.toggle_password">👁</button>
           </div>
         </div>
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="saveCredentials()">保存校园与邮箱凭据</button>
+          <button class="btn btn-primary" onclick="saveCredentials()" data-i18n="web.credentials.save"></button>
           <span id="cred-save-msg" style="font-size:13px;color:var(--text3)"></span>
         </div>
       </div>
@@ -830,69 +854,55 @@
     <!-- ── Page: Push ── -->
     <div class="page" id="page-push">
       <div class="page-header">
-        <div class="page-title">推送配置</div>
-        <div class="page-desc">配置消息推送渠道，接收 DDL 提醒和日报。至少配置其中一种。</div>
+        <div class="page-title" data-i18n="web.push.title"></div>
+        <div class="page-desc" data-i18n="web.push.description"></div>
       </div>
 
       <!-- 微信 ilink Bot -->
       <div class="card" id="wechat-card">
         <div class="card-title" id="wechat-card-title">
-          💬 微信 Bot（ilink）
+          💬 <span data-i18n="web.push.wechat"></span>
           <div class="toggle-wrap">
             <label class="toggle-switch">
-              <input type="checkbox" id="wechat-enabled" checked onchange="savePushChannels()">
+              <input type="checkbox" id="wechat-enabled" checked onchange="savePushChannels()" data-i18n-aria-label="web.push.enable_wechat">
               <span class="toggle-slider"></span>
             </label>
           </div>
         </div>
         <div id="wechat-unconfigured">
-          <div class="info-box">
-            基于 ilink 协议，无需第三方微信框架。配置步骤：<br>
-            1. 在终端运行 <code>telecom-agent wechat-bot --login</code><br>
-            2. 用微信扫码授权后，Token 将自动保存到 config.json<br>
-            3. 刷新此页面即可看到【已配置】状态
-          </div>
-          <div style="font-size:13px;color:var(--text3);padding:4px 0;">
-            完成扫码后刷新此页面查看状态。
-          </div>
+          <div class="info-box" data-i18n-html="web.push.wechat_steps"></div>
+          <div style="font-size:13px;color:var(--text3);padding:4px 0;" data-i18n="web.push.wechat_refresh"></div>
         </div>
         <div id="wechat-configured" style="display:none">
-          <div class="info-box" style="background:rgba(52,211,153,.08);border-color:rgba(52,211,153,.2);color:var(--green);">
-            ✅ 微信 Bot 已配置（Token 已保存）。<br>
-            若需重新扫码登录，在终端运行：<code>telecom-agent wechat-bot --login</code>
-          </div>
+          <div class="info-box" style="background:rgba(52,211,153,.08);border-color:rgba(52,211,153,.2);color:var(--green);" data-i18n-html="web.push.wechat_ready"></div>
         </div>
       </div>
 
       <!-- Telegram Bot -->
       <div class="card" id="telegram-card">
         <div class="card-title" id="telegram-card-title">
-          ✈️ Telegram Bot
+          ✈️ <span data-i18n="web.push.telegram"></span>
           <div class="toggle-wrap">
             <label class="toggle-switch">
-              <input type="checkbox" id="telegram-enabled" checked onchange="savePushChannels()">
+              <input type="checkbox" id="telegram-enabled" checked onchange="savePushChannels()" data-i18n-aria-label="web.push.enable_telegram">
               <span class="toggle-slider"></span>
             </label>
           </div>
         </div>
-        <div class="info-box">
-          <strong>如何获取 Bot Token：</strong>在 Telegram 中搜索 <code>@BotFather</code>，
-          发送 <code>/newbot</code>，按提示创建后复制 Token。<br><br>
-          <strong>如何获取你的用户 ID：</strong>搜索 <code>@userinfobot</code>，发送任意消息即可看到你的 ID。
-        </div>
+        <div class="info-box" data-i18n-html="web.push.telegram_info"></div>
         <div class="field">
-          <label>Bot Token</label>
+          <label for="telegram-token" data-i18n="web.push.token"></label>
           <div class="pass-wrap">
             <input type="password" id="telegram-token" placeholder="1234567890:ABCdefGHI…" autocomplete="off">
-            <button class="pass-toggle" onclick="togglePass('telegram-token', this)" title="显示/隐藏">👁</button>
+            <button class="pass-toggle" onclick="togglePass('telegram-token', this)" data-i18n-title="web.action.toggle_password">👁</button>
           </div>
         </div>
         <div class="field">
-          <label>允许的用户 ID <span class="label-hint">多个 ID 用逗号或空格分隔，留空则所有人均可使用</span></label>
-          <input type="text" id="telegram-allowed-ids" placeholder="例如 123456789, 987654321">
+          <label for="telegram-allowed-ids"><span data-i18n="web.push.allowed_ids"></span> <span class="label-hint" data-i18n="web.push.ids_hint"></span></label>
+          <input type="text" id="telegram-allowed-ids" data-i18n-placeholder="web.push.ids_placeholder">
         </div>
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="saveTelegram()">保存</button>
+          <button class="btn btn-primary" onclick="saveTelegram()" data-i18n="web.action.save"></button>
         </div>
       </div>
     </div>
@@ -900,29 +910,21 @@
     <!-- ── Page: Chat ── -->
     <div class="page" id="page-chat">
       <div class="chat-toolbar">
-        <span class="title">💬 与 Agent 聊天</span>
+        <span class="title">💬 <span data-i18n="web.chat.title"></span></span>
         <span class="chat-model-tag" id="chat-model-tag">…</span>
-        <button class="btn btn-secondary btn-sm" onclick="clearChat()" style="margin-left:auto">🗑 清空对话</button>
+        <button class="btn btn-secondary btn-sm" id="btn-clear" onclick="clearChat()" style="margin-left:auto">🗑 <span data-i18n="web.chat.clear"></span></button>
       </div>
 
       <div class="chat-messages" id="chat-messages">
         <div class="msg assistant">
-          <div class="avatar">A</div>
-          <div class="bubble md">
-            <p>你好，我是 Telecom Agent，可以帮你处理 Télécom Paris / IP Paris 的学习事务：</p>
-            <ul>
-              <li>查询 Moodle DDL、SynapseS 课表与成绩</li>
-              <li>读取本地作业材料并整理任务</li>
-              <li>读/发邮件、管理提醒事项</li>
-            </ul>
-            <p>有什么需要帮忙的？</p>
-          </div>
+          <div class="avatar" data-i18n-title="web.chat.assistant">A</div>
+          <div class="bubble md" data-i18n-html="web.chat.greeting"></div>
         </div>
       </div>
 
       <div class="chat-input-area">
-        <textarea id="chat-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行…" rows="1"></textarea>
-        <button class="btn btn-primary" id="btn-send" onclick="sendChat()">发送</button>
+        <textarea id="chat-input" data-i18n-placeholder="web.chat.placeholder" data-i18n-aria-label="web.chat.placeholder" rows="1"></textarea>
+        <button class="btn btn-primary" id="btn-send" onclick="sendChat()" data-i18n="web.chat.send"></button>
       </div>
     </div>
 
@@ -932,6 +934,65 @@
 <div class="toast-container" id="toasts"></div>
 
 <script>
+// Fixed copy comes only from the server's named, trusted catalog entries.
+let currentLanguage = 'en';
+let catalog = {};
+const localizedSelector = '[data-i18n], [data-i18n-html], [data-i18n-placeholder], [data-i18n-title], [data-i18n-aria-label], [data-i18n-alt]';
+
+function tr(key, values = {}) {
+  return (catalog[key] || key).replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g,
+    (match, name) => Object.hasOwn(values, name) ? String(values[name]) : match);
+}
+
+function translateElement(el) {
+  const values = JSON.parse(el.dataset.i18nValues || '{}');
+  if (el.dataset.i18n) el.textContent = tr(el.dataset.i18n, values);
+  if (el.dataset.i18nHtml) el.innerHTML = tr(el.dataset.i18nHtml);
+  for (const attribute of ['placeholder', 'title', 'aria-label', 'alt']) {
+    const key = el.getAttribute('data-i18n-' + attribute);
+    if (key) el.setAttribute(attribute, tr(key, values));
+  }
+}
+
+function localize(el, key, values = {}, target = '') {
+  el.setAttribute('data-i18n' + (target ? '-' + target : ''), key);
+  el.dataset.i18nValues = JSON.stringify(values);
+  translateElement(el);
+}
+
+function applyLocale(data) {
+  currentLanguage = data.language;
+  catalog = data.catalog;
+  document.documentElement.lang = currentLanguage === 'zh' ? 'zh-CN' : currentLanguage;
+  document.querySelectorAll(localizedSelector).forEach(translateElement);
+  document.getElementById('language-select').value = currentLanguage;
+  updateModelTag();
+}
+
+function request(url, options = {}) {
+  return fetch(url, {...options, headers: {
+    ...options.headers, 'X-Telecom-Language': currentLanguage,
+  }});
+}
+
+function errorKey(data, fallback = 'web.error.request_failed') {
+  return data.error_key && Object.hasOwn(catalog, data.error_key) ? data.error_key : fallback;
+}
+
+async function saveLanguage() {
+  const select = document.getElementById('language-select');
+  select.disabled = true;
+  const data = await postSave({section: 'language', language: select.value});
+  if (data.ok) {
+    applyLocale(data);
+    showToast('web.language.saved');
+  } else {
+    select.value = currentLanguage;
+    showToast(errorKey(data, 'web.error.save_failed'), 'error', data.error_values);
+  }
+  select.disabled = false;
+}
+
 // ── Navigation ───────────────────────────────────────────────────────────────
 document.querySelectorAll('.nav-item').forEach(el => {
   el.addEventListener('click', () => {
@@ -976,11 +1037,12 @@ function togglePass(inputId, btn) {
 }
 
 // ── Toast ────────────────────────────────────────────────────────────────────
-function showToast(msg, type = 'success') {
+function showToast(key, type = 'success', values = {}) {
   const container = document.getElementById('toasts');
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  toast.innerHTML = `<span>${type === 'success' ? '✅' : '❌'}</span><span>${msg}</span>`;
+  toast.innerHTML = `<span>${type === 'success' ? '✅' : '❌'}</span><span></span>`;
+  localize(toast.lastElementChild, key, values);
   container.appendChild(toast);
   requestAnimationFrame(() => { requestAnimationFrame(() => toast.classList.add('show')); });
   setTimeout(() => {
@@ -997,14 +1059,16 @@ async function testApi() {
   const resultEl = document.getElementById('test-result');
   const btn = document.getElementById('btn-test');
 
-  if (!apiKey) { showToast('请先填写 API Key', 'error'); return; }
+  if (!apiKey) { showToast('web.error.api_key_empty', 'error'); return; }
 
   btn.disabled = true;
   resultEl.className = 'test-result show loading';
-  resultEl.innerHTML = '<div class="spinner"></div><span>正在连接…</span>';
+  resultEl.removeAttribute('data-i18n');
+  resultEl.innerHTML = '<div class="spinner"></div><span data-i18n="web.api.connecting"></span>';
+  translateElement(resultEl.lastElementChild);
 
   try {
-    const res = await fetch('/api/test/api', {
+    const res = await request('/api/test/api', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ api_key: apiKey, base_url: baseUrl, model }),
@@ -1012,14 +1076,14 @@ async function testApi() {
     const data = await res.json();
     if (data.ok) {
       resultEl.className = 'test-result show ok';
-      resultEl.innerHTML = `✅ 连接成功，响应 ${data.latency_ms}ms`;
+      localize(resultEl, 'web.api.connected', {latency: data.latency_ms});
     } else {
       resultEl.className = 'test-result show err';
-      resultEl.innerHTML = `❌ ${data.error}`;
+      localize(resultEl, errorKey(data), data.error_values);
     }
   } catch (e) {
     resultEl.className = 'test-result show err';
-    resultEl.innerHTML = '❌ 请求失败，请确认服务器正在运行';
+    localize(resultEl, 'web.error.request_failed');
   } finally {
     btn.disabled = false;
   }
@@ -1027,12 +1091,16 @@ async function testApi() {
 
 // ── Save helpers ─────────────────────────────────────────────────────────────
 async function postSave(payload) {
-  const res = await fetch('/api/config/save', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return res.json();
+  try {
+    const res = await request('/api/config/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return await res.json();
+  } catch {
+    return {ok: false, error_key: 'web.error.request_failed'};
+  }
 }
 
 async function saveApi() {
@@ -1043,8 +1111,8 @@ async function saveApi() {
     base_url: document.getElementById('base-url').value.trim(),
     model:    document.getElementById('model').value.trim(),
   });
-  if (data.ok) { showToast('API 配置已保存'); refreshStatus(); }
-  else showToast(data.error || '保存失败', 'error');
+  if (data.ok) { showToast('web.api.saved'); refreshStatus(); }
+  else showToast(errorKey(data, 'web.error.save_failed'), 'error');
 }
 
 async function saveCredentials() {
@@ -1055,8 +1123,8 @@ async function saveCredentials() {
     email_username: document.getElementById('email-username').value,
     email_password: document.getElementById('email-password').value,
   });
-  if (data.ok) { showToast('校园与邮箱凭据已保存'); refreshStatus(); }
-  else showToast(data.error || '保存失败', 'error');
+  if (data.ok) { showToast('web.credentials.saved'); refreshStatus(); }
+  else showToast(errorKey(data, 'web.error.save_failed'), 'error');
 }
 
 async function saveTelegram() {
@@ -1065,8 +1133,8 @@ async function saveTelegram() {
     telegram_token:       document.getElementById('telegram-token').value,
     telegram_allowed_ids: document.getElementById('telegram-allowed-ids').value,
   });
-  if (data.ok) { showToast('Telegram 配置已保存'); refreshStatus(); }
-  else showToast(data.error || '保存失败', 'error');
+  if (data.ok) { showToast('web.push.telegram_saved'); refreshStatus(); }
+  else showToast(errorKey(data, 'web.error.save_failed'), 'error');
 }
 
 let _pushChannelState = { telegram: true, wechat: true };
@@ -1083,16 +1151,20 @@ async function savePushChannels() {
   if (wechatEnabled   !== _pushChannelState.wechat)   payload.wechat_enabled   = wechatEnabled;
 
   if (Object.keys(payload).length <= 1) {
-    showToast('推送配置已保存');
+    showToast('web.push.saved');
     return;
   }
 
   const data = await postSave(payload);
   if (data.ok) {
     _pushChannelState = { telegram: telegramEnabled, wechat: wechatEnabled };
-    showToast('推送配置已保存');
+    showToast('web.push.saved');
   } else {
-    showToast(data.error || '保存失败', 'error');
+    showToast(errorKey(data, 'web.error.save_failed'), 'error');
+    for (const channel of ['telegram', 'wechat']) {
+      document.getElementById(channel + '-enabled').checked = _pushChannelState[channel];
+      document.getElementById(channel + '-card').classList.toggle('disabled-channel', !_pushChannelState[channel]);
+    }
   }
 }
 
@@ -1101,11 +1173,12 @@ function setDot(id, ok) {
   const el = document.getElementById(id);
   if (!el) return;
   el.className = 'dot ' + (ok ? 'ok' : 'miss');
+  localize(el, ok ? 'web.status.configured' : 'web.status.missing', {}, 'title');
 }
 
 async function refreshStatus() {
   try {
-    const res = await fetch('/api/status');
+    const res = await request('/api/status');
     const s = await res.json();
     setDot('st-api',      s.api);
     setDot('st-campus',   s.campus);
@@ -1117,7 +1190,7 @@ async function refreshStatus() {
 
 async function loadConfig() {
   try {
-    const res = await fetch('/api/config');
+    const res = await request('/api/config');
     const c = await res.json();
 
     // API page
@@ -1128,14 +1201,14 @@ async function loadConfig() {
     if (c.model)    document.getElementById('model').value = c.model;
     // API key 显示脱敏占位符（已设置时显示掩码占位，让用户知道已配置）
     if (c.api_key_set) {
-      document.getElementById('api-key').placeholder = c.api_key_masked + ' （已配置，粘贴新值以覆盖）';
+      localize(document.getElementById('api-key'), 'web.field.replace', {mask: c.api_key_masked}, 'placeholder');
     }
 
     // Credentials page
     if (c.school_username) document.getElementById('school-username').value = c.school_username;
-    if (c.school_password_set) document.getElementById('school-password').placeholder = '••••••• （已配置）';
+    if (c.school_password_set) localize(document.getElementById('school-password'), 'web.field.configured', {mask: '•••••••'}, 'placeholder');
     if (c.email_username) document.getElementById('email-username').value = c.email_username;
-    if (c.email_password_set) document.getElementById('email-password').placeholder = '••••••• （已配置）';
+    if (c.email_password_set) localize(document.getElementById('email-password'), 'web.field.configured', {mask: '•••••••'}, 'placeholder');
 
     // Push page — WeChat
     if (c.wechat_set) {
@@ -1146,7 +1219,7 @@ async function loadConfig() {
         let sp = document.createElement('span');
         sp.className = 'cfg-status';
         sp.style.cssText = 'font-size:12px;font-weight:400;color:var(--green);margin-left:6px;';
-        sp.textContent = '✅ 已配置';
+        localize(sp, 'web.status.configured');
         title.insertBefore(sp, title.querySelector('.toggle-wrap'));
       }
       document.getElementById('wechat-card').style.borderColor = 'rgba(52,211,153,.25)';
@@ -1154,13 +1227,13 @@ async function loadConfig() {
 
     // Push page — Telegram
     if (c.telegram_token_set) {
-      document.getElementById('telegram-token').placeholder = c.telegram_token_masked + ' （已配置）';
+      localize(document.getElementById('telegram-token'), 'web.field.configured', {mask: c.telegram_token_masked}, 'placeholder');
       let title = document.getElementById('telegram-card-title');
       if (!title.querySelector('.cfg-status')) {
         let sp = document.createElement('span');
         sp.className = 'cfg-status';
         sp.style.cssText = 'font-size:12px;font-weight:400;color:var(--green);margin-left:6px;';
-        sp.textContent = '✅ 已配置';
+        localize(sp, 'web.status.configured');
         title.insertBefore(sp, title.querySelector('.toggle-wrap'));
       }
       document.getElementById('telegram-card').style.borderColor = 'rgba(52,211,153,.25)';
@@ -1180,7 +1253,8 @@ async function loadConfig() {
       document.getElementById('wechat-card').classList.toggle('disabled-channel', !c.wechat_enabled);
       _pushChannelState.wechat = c.wechat_enabled;
     }
-  } catch (e) {}
+    updateModelTag();
+  } catch (e) { showToast('web.error.load_failed', 'error'); }
   refreshStatus();
 }
 
@@ -1225,17 +1299,6 @@ function renderMd(text) {
 }
 
 let isSending = false;
-const TOOL_LABELS = {
-  get_ddls: '获取 DDL',
-  get_all: '获取全部信息',
-  get_next_lab: '获取实验安排',
-  get_schedule: '获取课表',
-  query_grades: '查询成绩',
-  check_setup: '检查配置',
-  list_reminders: '查看提醒',
-  read_emails: '读取邮件',
-  send_email: '发送邮件',
-};
 
 function appendMsg(role, html) {
   const msgs = document.getElementById('chat-messages');
@@ -1244,6 +1307,7 @@ function appendMsg(role, html) {
   const avatar = document.createElement('div');
   avatar.className = 'avatar';
   avatar.textContent = role === 'user' ? 'U' : 'A';
+  localize(avatar, role === 'user' ? 'web.chat.user' : 'web.chat.assistant', {}, 'title');
   const bubble = document.createElement('div');
   bubble.className = 'bubble' + (role === 'assistant' ? ' md' : '');
   bubble.innerHTML = html;
@@ -1258,20 +1322,27 @@ function appendToolCard(name, input) {
   const msgs = document.getElementById('chat-messages');
   const card = document.createElement('div');
   card.className = 'tool-card';
-  const label = TOOL_LABELS[name] || name;
   card.innerHTML = `
     <div class="tool-head" onclick="this.parentElement.classList.toggle('expanded')">
       <div class="tool-icon"></div>
-      <span class="tool-name">${label}</span>
+      <span class="tool-name"></span>
       <span class="tool-caret">▶</span>
     </div>
     <div class="tool-body">
-      <div class="tool-label">参数</div>
-      <pre>${JSON.stringify(input, null, 2) || '(无)'}</pre>
-      <div class="tool-label">结果</div>
-      <pre class="tool-result">等待中…</pre>
+      <div class="tool-label" data-i18n="web.tool.parameters"></div>
+      <pre class="tool-input"></pre>
+      <div class="tool-label" data-i18n="web.tool.result"></div>
+      <pre class="tool-result" data-i18n="web.tool.waiting"></pre>
     </div>
   `;
+  const labelKey = 'agent.tool.' + name;
+  const nameEl = card.querySelector('.tool-name');
+  if (Object.hasOwn(catalog, labelKey)) localize(nameEl, labelKey);
+  else nameEl.textContent = name;
+  const inputEl = card.querySelector('.tool-input');
+  if (input == null) localize(inputEl, 'web.tool.none');
+  else inputEl.textContent = JSON.stringify(input, null, 2);
+  card.querySelectorAll(localizedSelector).forEach(translateElement);
   msgs.appendChild(card);
   msgs.scrollTop = msgs.scrollHeight;
   return card;
@@ -1287,21 +1358,30 @@ async function sendChat() {
   input.value = '';
   input.style.height = 'auto';
   document.getElementById('btn-send').disabled = true;
+  document.getElementById('btn-clear').disabled = true;
 
   appendMsg('user', msg.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>'));
 
   // 立即显示"正在思考"气泡，不等第一个 token
-  let bubble = appendMsg('assistant', '<span style="color:var(--text3);font-style:italic">⏳ 正在思考…</span>');
+  let bubble = appendMsg('assistant', '<span style="color:var(--text3);font-style:italic" data-i18n="web.chat.thinking"></span>');
+  translateElement(bubble.firstElementChild);
   let fullText = '';
   let firstToken = true;
   let currentToolCard = null;
+  let failed = false;
 
   try {
-    const res = await fetch('/api/chat', {
+    const res = await request('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: msg }),
     });
+    if (!res.ok) {
+      const data = await res.json();
+      localize(bubble, errorKey(data, 'web.error.chat_failed'), data.error_values);
+      bubble.style.color = 'var(--red)';
+      return;
+    }
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -1322,7 +1402,9 @@ async function sendChat() {
         try { evt = JSON.parse(payload); } catch { continue; }
 
         if (evt.error) {
-          bubble.innerHTML = '<p style="color:var(--red)">❌ ' + evt.error + '</p>';
+          failed = true;
+          localize(bubble, errorKey(evt, 'web.error.chat_failed'), evt.error_values);
+          bubble.style.color = 'var(--red)';
           break;
         }
 
@@ -1343,6 +1425,7 @@ async function sendChat() {
             currentToolCard.classList.add('done');
             const pre = currentToolCard.querySelector('.tool-result');
             if (pre) {
+              pre.removeAttribute('data-i18n');
               try {
                 const parsed = JSON.parse(evt.tool_end.result);
                 // 检查是否有二维码
@@ -1364,17 +1447,19 @@ async function sendChat() {
     // 移除光标，清除占位文字
     const cursor = bubble.querySelector('.cursor');
     if (cursor) cursor.remove();
-    if (fullText) {
+    if (!failed && fullText) {
       bubble.innerHTML = renderMd(fullText);
-    } else if (firstToken) {
+    } else if (!failed && firstToken) {
       // 没有收到任何 token（纯工具调用无文本回复）
-      bubble.innerHTML = '<p style="color:var(--text3)">(已完成)</p>';
+      localize(bubble, 'web.chat.completed');
     }
   } catch (e) {
-    bubble.innerHTML = '<p style="color:var(--red)">❌ 请求失败：' + e.message + '</p>';
+    localize(bubble, 'web.error.request_failed');
+    bubble.style.color = 'var(--red)';
   } finally {
     isSending = false;
     document.getElementById('btn-send').disabled = false;
+    document.getElementById('btn-clear').disabled = false;
     input.focus();
   }
 }
@@ -1386,44 +1471,62 @@ function _showWechatQR(data) {
   card.innerHTML = `
     <div class="avatar">A</div>
     <div class="bubble md" id="wechat-qr-card">
-      <p>📱 请用微信扫描下方二维码登录：</p>
-      <img src="data:image/png;base64,${data.qr_base64}" style="width:200px;height:200px;display:block;margin:12px 0;border-radius:8px;">
-      <p id="wechat-qr-status" style="color:var(--text2)">⏳ 等待扫码…</p>
+      <p data-i18n="web.qr.scan"></p>
+      <img style="width:200px;max-width:100%;aspect-ratio:1;display:block;margin:12px 0;border-radius:8px;">
+      <p class="wechat-qr-status" style="color:var(--text2)" data-i18n="web.qr.waiting"></p>
     </div>
   `;
+  const qrImage = card.querySelector('img');
+  qrImage.src = 'data:image/png;base64,' + data.qr_base64;
+  localize(qrImage, 'web.qr.alt', {}, 'alt');
+  const statusEl = card.querySelector('.wechat-qr-status');
+  card.querySelectorAll(localizedSelector).forEach(translateElement);
   msgs.appendChild(card);
   msgs.scrollTop = msgs.scrollHeight;
 
   // 每 2 秒轮询一次扫码状态
   const timer = setInterval(async () => {
     try {
-      const r = await fetch(`/api/wechat/qr_status?key=${encodeURIComponent(data.qrcode_key)}&ilink_base=${encodeURIComponent(data.ilink_base || 'https://ilinkai.weixin.qq.com')}`);
+      if (!card.isConnected) { clearInterval(timer); return; }
+      const r = await request(`/api/wechat/qr_status?key=${encodeURIComponent(data.qrcode_key)}&ilink_base=${encodeURIComponent(data.ilink_base || 'https://ilinkai.weixin.qq.com')}`);
       const s = await r.json();
-      const statusEl = document.getElementById('wechat-qr-status');
       if (s.status === 'success') {
         clearInterval(timer);
-        if (statusEl) statusEl.innerHTML = '✅ 扫码成功！微信 Bot 已登录' + (s.daemon_started ? '，守护进程已启动。' : '，请运行 telecom-agent wechat-bot。');
+        localize(statusEl, s.daemon_started ? 'web.qr.started' : 'web.qr.manual');
         // 刷新状态点
-        loadStatus();
+        refreshStatus();
       } else if (s.status === 'expired') {
         clearInterval(timer);
-        if (statusEl) statusEl.innerHTML = '❌ 二维码已过期，请重新发送「配置微信」。';
+        localize(statusEl, 'web.qr.expired');
+      } else if (s.status === 'error') {
+        localize(statusEl, errorKey(s, 'web.error.qr_status'));
       }
-    } catch (e) {}
+    } catch (e) { localize(statusEl, 'web.error.request_failed'); }
   }, 2000);
 
   // 5 分钟后停止轮询
-  setTimeout(() => clearInterval(timer), 300000);
+  setTimeout(() => {
+    clearInterval(timer);
+    if (statusEl.dataset.i18n === 'web.qr.waiting') localize(statusEl, 'web.qr.expired');
+  }, 300000);
 }
 
 async function clearChat() {
-  await fetch('/api/chat/clear', { method: 'POST' });
+  if (isSending) return;
+  try {
+    const res = await request('/api/chat/clear', { method: 'POST' });
+    if (!res.ok) throw new Error();
+  } catch {
+    showToast('web.error.request_failed', 'error');
+    return;
+  }
   const msgs = document.getElementById('chat-messages');
   msgs.innerHTML = `
     <div class="msg assistant">
       <div class="avatar">A</div>
-      <div class="bubble md"><p>👋 对话已清空。有什么需要帮忙的？</p></div>
+      <div class="bubble md"><p data-i18n="web.chat.cleared"></p></div>
     </div>`;
+  msgs.querySelectorAll(localizedSelector).forEach(translateElement);
   // 重置正在思考状态
   isSending = false;
   document.getElementById('btn-send').disabled = false;
@@ -1446,14 +1549,23 @@ chatInput.addEventListener('keydown', function(e) {
 document.querySelectorAll('.nav-item').forEach(el => {
   if (el.dataset.page === 'chat') {
     el.addEventListener('click', () => {
-      const model = document.getElementById('model').value || '未配置';
-      document.getElementById('chat-model-tag').textContent = '模型：' + model;
+      updateModelTag();
     });
   }
 });
 
-// 初始化
-loadConfig();
+function updateModelTag() {
+  const model = document.getElementById('model').value || tr('web.status.missing');
+  document.getElementById('chat-model-tag').textContent = tr('web.chat.model', {model});
+}
+
+async function initialize() {
+  const bootstrap = document.getElementById('web-locale');
+  const data = bootstrap ? JSON.parse(bootstrap.textContent) : await (await fetch('/api/i18n')).json();
+  applyLocale(data);
+  await loadConfig();
+}
+initialize();
 </script>
 </body>
 </html>

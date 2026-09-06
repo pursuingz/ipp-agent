@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import json
 import shutil
 import subprocess
 import sys
 import webbrowser
 from pathlib import Path
 
+from telecom_agent import i18n
+from telecom_agent.i18n import t
 from telecom_agent.scheduler import (
     available_service_names,
     install_daemons,
@@ -38,21 +39,21 @@ def _print_header(title: str) -> None:
 
 
 def _confirm(prompt: str, default: bool, assume_yes: bool) -> bool:
-    if assume_yes:
-        answer = "yes" if default else "no"
+    if assume_yes or not sys.stdin.isatty():
+        answer = t("setup.control.yes" if default else "setup.control.no")
         print(f"{prompt} [{answer}]")
         return default
 
-    suffix = "[Y/n]" if default else "[y/N]"
+    suffix = t("setup.confirm.default_yes" if default else "setup.confirm.default_no")
     while True:
         raw = input(f"{prompt} {suffix} ").strip().lower()
         if not raw:
             return default
-        if raw in {"y", "yes"}:
+        if raw in {"y", "yes", "o", "oui", "是", "好", "好的", "可以"}:
             return True
-        if raw in {"n", "no"}:
+        if raw in {"n", "no", "non", "否", "不", "不要"}:
             return False
-        print("Please answer yes or no.")
+        print(t("setup.confirm.invalid"))
 
 
 def _print_check(label: str, ok: bool, detail: str = "") -> None:
@@ -61,9 +62,9 @@ def _print_check(label: str, ok: bool, detail: str = "") -> None:
 
 def _dependency_checks() -> tuple[list[dict[str, object]], list[str]]:
     checks = [
-        ("playwright", "playwright.sync_api", "browser automation", True),
-        ("python-dotenv", "dotenv", "load .env credentials", True),
-        ("browser-cookie3", "browser_cookie3", "import cookies from Chrome", False),
+        ("playwright", "playwright.sync_api", t("setup.dependency.browser"), True),
+        ("python-dotenv", "dotenv", t("setup.dependency.env"), True),
+        ("browser-cookie3", "browser_cookie3", t("setup.dependency.cookies"), False),
     ]
 
     results: list[dict[str, object]] = []
@@ -73,7 +74,7 @@ def _dependency_checks() -> tuple[list[dict[str, object]], list[str]]:
             importlib.import_module(module_name)
             results.append({"name": name, "ok": True, "detail": purpose, "required": required})
         except Exception as exc:
-            detail = f"{purpose}; import failed: {exc}"
+            detail = t("setup.dependency.import_failed", purpose=purpose, error=exc)
             results.append({"name": name, "ok": False, "detail": detail, "required": required})
             if required:
                 fatal_errors.append(f"{name}: {detail}")
@@ -85,12 +86,12 @@ def _dependency_checks() -> tuple[list[dict[str, object]], list[str]]:
             {
                 "name": "launchctl",
                 "ok": ok,
-                "detail": launchctl_path or "macOS launchd CLI not found",
+                "detail": launchctl_path or t("setup.dependency.launchctl_missing"),
                 "required": True,
             }
         )
         if not ok:
-            fatal_errors.append("launchctl: macOS launchd CLI not found")
+            fatal_errors.append(f"launchctl: {t('setup.dependency.launchctl_missing')}")
 
     return results, fatal_errors
 
@@ -99,7 +100,7 @@ def _check_playwright_chromium() -> dict[str, object]:
     try:
         from playwright.sync_api import sync_playwright
     except Exception as exc:
-        return {"ok": False, "detail": f"playwright import failed: {exc}", "path": None}
+        return {"ok": False, "detail": t("setup.playwright.import_failed", error=exc), "path": None}
 
     try:
         with sync_playwright() as playwright:
@@ -110,12 +111,12 @@ def _check_playwright_chromium() -> dict[str, object]:
             "path": str(executable),
         }
     except Exception as exc:
-        return {"ok": False, "detail": f"playwright runtime check failed: {exc}", "path": None}
+        return {"ok": False, "detail": t("setup.playwright.check_failed", error=exc), "path": None}
 
 
 def _install_playwright_chromium() -> bool:
     command = [sys.executable, "-m", "playwright", "install", "chromium"]
-    print("Running:", " ".join(command))
+    print(t("setup.running", command=" ".join(command)))
     result = subprocess.run(command)
     return result.returncode == 0
 
@@ -128,10 +129,10 @@ def _doctor_status() -> dict:
 
 def _print_runtime_summary() -> None:
     paths = describe_runtime_paths()
-    print_key_value("Runtime data directory", paths["data_dir"])
-    print_key_value("Runtime agent config", paths["agent_config_path"])
-    print_key_value("Runtime config file", paths["config_path"])
-    print_key_value("Runtime env file", paths["env_path"])
+    print_key_value(t("setup.runtime.data"), paths["data_dir"])
+    print_key_value(t("setup.runtime.agent"), paths["agent_config_path"])
+    print_key_value(t("setup.runtime.config"), paths["config_path"])
+    print_key_value(t("setup.runtime.env"), paths["env_path"])
 
 
 def _agent_config_status() -> dict[str, object]:
@@ -162,11 +163,11 @@ def _test_llm_connection(base_url: str, api_key: str, model: str) -> tuple[bool,
     # 确保 base_url 有协议头
     _url = base_url.strip().rstrip("/")
     if _url and not _url.startswith(("http://", "https://")):
-        return False, f"Base URL 格式不正确（缺少 http:// 或 https://）：{_url!r}"
+        return False, t("setup.llm.invalid_url", url=_url)
     if not api_key.strip():
-        return False, "API Key 为空"
+        return False, t("setup.llm.empty_key")
     if not model.strip():
-        return False, "模型名称为空"
+        return False, t("setup.llm.empty_model")
 
     try:
         from openai import OpenAI as _OpenAI
@@ -185,14 +186,14 @@ def _test_llm_connection(base_url: str, api_key: str, model: str) -> tuple[bool,
         err = str(e)
         # 简化常见错误信息
         if "Connection error" in err or "UnsupportedProtocol" in err or "missing an 'http" in err:
-            return False, f"无法连接到 API（{_url or 'openai 官方'}），请检查 Base URL 是否正确"
-        if "401" in err or "Unauthorized" in err or "Invalid API key" in err.lower() or "authentication" in err.lower():
-            return False, "API Key 无效或已失效，请重新检查"
+            return False, t("setup.llm.connection_error", url=_url or "https://api.openai.com/v1")
+        if "401" in err or "unauthorized" in err.lower() or "invalid api key" in err.lower() or "authentication" in err.lower():
+            return False, t("setup.llm.invalid_key")
         if "404" in err and "model" in err.lower():
-            return False, f"模型 {model!r} 不存在，请检查模型名称"
+            return False, t("setup.llm.model_missing", model=model)
         if "timeout" in err.lower() or "timed out" in err.lower():
-            return False, f"连接超时（15s），请检查网络或 Base URL"
-        return False, f"API 测试失败：{err[:200]}"
+            return False, t("setup.llm.timeout")
+        return False, t("setup.llm.test_error")
 
 
 def _apply_agent_config_updates(updates: dict[str, str]) -> dict[str, str] | None:
@@ -207,21 +208,15 @@ def _apply_agent_config_updates(updates: dict[str, str]) -> dict[str, str] | Non
         "api_key": updates["api_key"] or current.get("api_key") or "",
         "model": updates["model"] or current.get("model") or "deepseek-v4-flash",
     }
-    AGENT_CONFIG_PATH.write_text(json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_json(AGENT_CONFIG_PATH, saved)
     return saved
 
 
 def _read_secret(prompt: str) -> str:
-    try:
-        import getpass
+    import getpass
 
-        if sys.stdin.isatty():
-            try:
-                return getpass.getpass(prompt)
-            except EOFError:
-                return ""
-    except Exception:
-        pass
+    if sys.stdin.isatty():
+        return getpass.getpass(prompt)
     return input(prompt)
 
 
@@ -236,14 +231,14 @@ def _cli_credential_updates(args: argparse.Namespace) -> dict[str, str]:
 
 def _collect_credential_updates(args: argparse.Namespace, status: dict) -> dict[str, str]:
     updates = _cli_credential_updates(args)
-    if args.skip_credential_prompts or args.assume_yes:
+    if args.skip_credential_prompts or args.assume_yes or not sys.stdin.isatty():
         return updates
-    updates["school_username"] = input("Telecom Paris login username (blank to skip): ").strip()
+    updates["school_username"] = input(t("setup.credentials.school_username")).strip()
     if updates["school_username"]:
-        updates["school_password"] = _read_secret("Telecom Paris login password: ").strip()
-    updates["email_username"] = input("Telecom Paris email address (blank to skip): ").strip()
+        updates["school_password"] = _read_secret(t("setup.credentials.school_password")).strip()
+    updates["email_username"] = input(t("setup.credentials.email_username")).strip()
     if updates["email_username"]:
-        updates["email_password"] = _read_secret("Telecom Paris email password: ").strip()
+        updates["email_password"] = _read_secret(t("setup.credentials.email_password")).strip()
     return updates
 
 
@@ -265,14 +260,14 @@ def _print_setup_status(status: dict) -> None:
     agent_detail = agent_status.get("model") or str(AGENT_CONFIG_PATH)
     if agent_status.get("configured") and agent_status.get("base_url"):
         agent_detail = f"{agent_status['model']} @ {agent_status['base_url']}"
-    _print_check("LLM config", bool(agent_status.get("configured")), str(agent_detail))
+    _print_check(t("setup.llm.config"), bool(agent_status.get("configured")), str(agent_detail))
     _print_check("config.json", status["config_file_exists"], str(CONFIG_PATH))
 
 
 def _build_recommendations(status: dict) -> list[str]:
     recommendations: list[str] = []
     if not status["agent"]["configured"]:
-        recommendations.append(f"Add your LLM API settings in {AGENT_CONFIG_PATH} or rerun telecom-agent setup.")
+        recommendations.append(t("setup.recommendation.llm", path=AGENT_CONFIG_PATH))
     return recommendations
 
 
@@ -334,21 +329,21 @@ def _maybe_install_background_services(args: argparse.Namespace, status: dict) -
 
     ready = _ready_for_daemons(status)
     if not ready:
-        print("Background services are not installed yet because the configuration is still incomplete.")
+        print(t("setup.services.incomplete"))
 
-    platform_label = "macOS background services" if sys.platform == "darwin" else "background services"
-    if not _confirm(f"Install {platform_label} now?", ready, args.assume_yes):
+    platform_label = t("setup.services.macos" if sys.platform == "darwin" else "setup.services.label")
+    if not _confirm(t("setup.services.confirm", services=platform_label), ready, args.assume_yes):
         return False
 
     try:
         payload = _install_background_services(args)
     except RuntimeError as exc:
-        print(f"Background service installation failed: {exc}")
+        print(t("setup.services.failed", error=exc))
         return False
 
     output_dir = payload.get("output_dir") or payload.get("unit_dir") or ""
     if output_dir:
-        print(f"Installed background services into: {output_dir}")
+        print(t("setup.services.installed", path=output_dir))
     for service in payload.get("services", []):
         name = service.get("name") or service.get("task_name") or service.get("unit_name") or ""
         path = service.get("plist_path") or service.get("service_path") or service.get("task_name") or ""
@@ -359,7 +354,7 @@ def _maybe_install_background_services(args: argparse.Namespace, status: dict) -
     import webbrowser
     import urllib.request
     url = "http://127.0.0.1:7860"
-    print(f"Waiting for web UI to start at {url} …")
+    print(t("setup.services.wait_web", url=url))
     for _ in range(15):
         try:
             urllib.request.urlopen(url + "/api/status", timeout=1)
@@ -371,104 +366,99 @@ def _maybe_install_background_services(args: argparse.Namespace, status: dict) -
 
 
 def _run_automatic_setup(args: argparse.Namespace) -> int:
-    print("Telecom Agent setup wizard")
-    print("This command checks dependencies, prepares browser automation, reviews configuration, and can install macOS background services.")
+    print(t("setup.automatic.title"))
+    print(t("setup.automatic.intro"))
     _print_runtime_summary()
 
-    _print_header("Dependency Check")
+    _print_header(t("setup.dependency.title"))
     dependency_results, fatal_errors = _dependency_checks()
     for result in dependency_results:
         _print_check(str(result["name"]), bool(result["ok"]), str(result["detail"]))
     if fatal_errors:
-        print("\nSetup cannot continue until the required dependencies are available:")
+        print("\n" + t("setup.dependency.blocked"))
         for item in fatal_errors:
             print("  -", item)
-        print("Try reinstalling the package with pip install -e . or pip install telecom-agent.")
+        print(t("setup.dependency.reinstall"))
         return 1
 
     _print_header("Playwright Chromium")
     chromium_status = _check_playwright_chromium()
-    _print_check("Chromium browser", bool(chromium_status["ok"]), str(chromium_status["detail"]))
+    _print_check(t("setup.playwright.browser"), bool(chromium_status["ok"]), str(chromium_status["detail"]))
     if not chromium_status["ok"] and not args.skip_playwright_install:
-        print("Chromium is missing. Installing Playwright Chromium automatically...")
+        print(t("setup.playwright.installing"))
         if not _install_playwright_chromium():
-            print("Playwright Chromium installation failed.")
+            print(t("setup.playwright.install_failed"))
             return 1
         chromium_status = _check_playwright_chromium()
-        _print_check("Chromium browser", bool(chromium_status["ok"]), str(chromium_status["detail"]))
+        _print_check(t("setup.playwright.browser"), bool(chromium_status["ok"]), str(chromium_status["detail"]))
         if not chromium_status["ok"]:
-            print("Chromium is still unavailable after installation.")
+            print(t("setup.playwright.still_missing"))
             return 1
 
-    _print_header("Agent Model")
+    _print_header(t("setup.llm.title"))
     agent_save = _apply_agent_config_updates(_cli_agent_updates(args))
     if agent_save:
-        print(f"Saved LLM config: {agent_save['model']} @ {agent_save['base_url']}")
+        print(t("setup.llm.saved_cli", model=agent_save["model"], url=agent_save["base_url"]))
     else:
         agent_status = _agent_config_status()
-        _print_check("LLM config", bool(agent_status["configured"]), str(agent_status.get("model") or AGENT_CONFIG_PATH))
+        _print_check(t("setup.llm.config"), bool(agent_status["configured"]), str(agent_status.get("model") or AGENT_CONFIG_PATH))
 
-    _print_header("Credentials")
+    _print_header(t("setup.credentials.title"))
     status = _doctor_status()
     updates = _collect_credential_updates(args, status)
     save_result = _apply_credential_updates(updates)
     if save_result:
-        print("Saved:", ", ".join(save_result.get("saved", [])) or "nothing new")
+        print(t("setup.credentials.saved", fields=", ".join(save_result.get("saved", [])) or t("setup.credentials.nothing_new")))
     elif args.skip_credential_prompts and any(updates.values()):
-        print("Applied credentials from command-line flags.")
+        print(t("setup.credentials.applied_cli"))
     else:
-        print("No manual credential changes were made.")
+        print(t("setup.credentials.unchanged"))
 
     _maybe_create_skeleton_config()
 
-    _print_header("Configuration Doctor")
+    _print_header(t("setup.status.title"))
     status = _doctor_status()
     _print_setup_status(status)
     recommendations = _build_recommendations(status)
     if recommendations:
-        print("\nRecommended next steps:")
+        print("\n" + t("setup.next"))
         for item in recommendations:
             print("  -", item)
     else:
-        print("\nCore setup looks ready.")
+        print("\n" + t("setup.status.ready"))
 
-    _print_header("Background Services")
+    _print_header(t("setup.services.title"))
     installed = _maybe_install_background_services(args, status)
     if not installed:
-        print("Background services were not changed.")
+        print(t("setup.services.unchanged"))
 
-    print("\nSetup wizard finished.")
+    print("\n" + t("setup.automatic.finished"))
     if status["agent"]["configured"]:
-        print("The main agent is ready. Start it with: telecom-agent")
+        print(t("setup.finish.ready"))
     else:
-        print(f"The main agent is not ready yet. Add LLM settings in {AGENT_CONFIG_PATH} and then run: telecom-agent")
-    print("You can rerun this command any time: telecom-agent setup")
+        print(t("setup.finish.not_ready", path=AGENT_CONFIG_PATH))
+    print(t("setup.finish.rerun"))
     return 0
 
 
 def _classify_reply(raw: str) -> str:
-    text = raw.strip().lower()
+    text = raw.strip().casefold()
     if not text:
         return "empty"
-    # 长度 > 20 通常是粘贴的 token/链接/句子，直接当文本处理，避免把 token 里的 "y"/"go" 当肯定词
-    if len(text) > 20:
-        return "text"
-    if any(token in text for token in ["退出", "结束", "取消", "quit", "exit"]):
-        return "quit"
-    if any(token in text for token in ["帮助", "help", "怎么用", "能做什么", "命令"]):
-        return "help"
-    if any(token in text for token in ["状态", "体检", "summary", "status", "doctor", "检查"]):
-        return "status"
-    if any(token in text for token in ["跳过", "先不", "稍后", "later", "skip", "不用", "不要", "不需要", "不了"]):
-        return "skip"
-    if any(token in text for token in ["为什么", "为何", "怎么", "什么", "?", "？", "why", "how", "what"]):
+    # Match whole controls so usernames, model names and pasted keys stay intact.
+    control = text.rstrip(".!。！~～ ")
+    controls = {
+        "quit": {"退出", "结束", "取消", "quit", "exit", "cancel", "quitter", "annuler", "arrêter", "arreter"},
+        "help": {"帮助", "help", "怎么用", "能做什么", "命令", "aide"},
+        "status": {"状态", "体检", "summary", "status", "doctor", "检查", "état", "etat", "statut", "bilan"},
+        "skip": {"跳过", "先不", "稍后", "later", "skip", "不用", "不要", "不需要", "不了", "不", "否", "no", "n", "non", "passer", "ignorer", "plus tard"},
+        "yes": {"继续", "继续启动", "开始", "安装", "执行", "导入", "保存", "打开", "可以", "好的", "好", "行", "嗯", "对", "是", "yes", "y", "ok", "okay", "sure", "continue", "go", "yep", "yeah", "oui", "o", "continuer", "démarrer", "demarrer", "installer", "d'accord"},
+    }
+    for intent, words in controls.items():
+        if control in words:
+            return intent
+    if text.endswith(("?", "？")) or text.startswith(("为什么", "为何", "怎么", "什么", "why ", "how ", "what ", "where ", "pourquoi ", "comment ", "où ", "ou ", "quel ", "quelle ")):
         return "question"
-    # 肯定词必须是完整匹配（或 + 标点），不能用子串，否则 token 里出现 y/go/ok 也会被误判
-    _stripped = text.rstrip(".!。！~～ ")
-    if _stripped in {"继续", "开始", "安装", "执行", "导入", "保存", "打开", "可以",
-                     "好的", "好", "行", "嗯", "对", "是",
-                     "yes", "y", "ok", "okay", "sure", "continue", "go", "yep", "yeah"}:
-        return "yes"
     return "text"
 
 
@@ -479,55 +469,49 @@ class SetupConversation:
         self.exit_code = 1
 
     def say(self, message: str) -> None:
-        print_markdown_message("Assistant", message, style="magenta")
+        print_markdown_message(t("setup.role.assistant"), message, style="magenta")
 
     def quit_setup(self) -> bool:
         self.exit_code = 0
-        self.say("这次 setup 我先停在这里。你之后重新运行 telecom-agent setup 就能接着配。")
+        self.say(t("setup.cancelled"))
         return False
 
     def prompt(self) -> str:
         try:
-            return input("You: ").strip()
+            return input(t("setup.role.user_prompt")).strip()
         except (EOFError, KeyboardInterrupt):
             print()
             self.quit_setup()
             raise SystemExit(0)
 
     def show_status(self, status: dict) -> None:
-        self.say("这是当前的 setup 体检结果。")
+        self.say(t("setup.status.intro"))
         _print_setup_status(status)
         recommendations = _build_recommendations(status)
         if recommendations:
-            print_bullets(recommendations, title="Next")
+            print_bullets(recommendations, title=t("setup.next"))
         else:
-            self.say("核心配置已经基本齐了。")
+            self.say(t("setup.status.ready"))
 
     def show_help(self, step: str) -> None:
-        self.say("你可以直接用自然语言回答我。常用命令有：status 查看体检，help 查看帮助，skip 跳过当前步骤，quit 退出 setup。")
+        self.say(t("setup.help.controls"))
         if step == "agent":
-            self.say("在 LLM 这一步，我会先收集 base URL、API key 和模型名。这样后面你就可以直接进入真正的 agent 对话。")
+            self.say(t("setup.help.llm"))
 
     def answer_question(self, raw: str, step: str, status: dict) -> str:
         text = raw.strip().lower()
         paths = describe_runtime_paths()
-        if "llm" in text or "模型" in text or "api key" in text or "base url" in text:
-            return (
-                "我会先把驱动 Agent 的大模型接口写进 agent_config.json。"
-                "配好之后，你就可以直接运行 telecom-agent，用完整的 agent 对话继续引导剩余配置。"
-            )
+        if any(word in text for word in ("llm", "模型", "model", "modèle", "api key", "clé api", "base url")):
+            return t("setup.help.llm_details")
         if "playwright" in text or "chromium" in text or "浏览器自动化" in text:
-            return "Playwright Chromium 用于 Télécom/IP Paris SSO 自动登录和会话保存。这不会替代你平时使用的 Chrome，只是给 agent 一个可控的浏览器执行环境。"
-        if "launchd" in text or "后台" in text or "自动启动" in text or "telegram" in text:
-            return "launchd 是 macOS 的后台任务系统。我会把日报、提醒检查和 Telegram bot 安装成用户级 LaunchAgent，方便开机后自动运行。"
-        if "文件" in text or "保存" in text or "目录" in text or "在哪里" in text:
-            return (
-                f"运行时文件保存在 {paths['data_dir']}。其中 config 在 {paths['config_path']}，"
-                f"环境变量在 {paths['env_path']}。"
-            )
+            return t("setup.help.playwright")
+        if any(word in text for word in ("launchd", "后台", "自动启动", "telegram", "background", "arrière-plan")):
+            return t("setup.help.services")
+        if any(word in text for word in ("文件", "保存", "目录", "在哪里", "file", "save", "directory", "where", "fichier", "enregistr", "dossier", "où")):
+            return t("setup.help.paths", data=paths["data_dir"], config=paths["config_path"], env=paths["env_path"])
         if step == "launchd":
-            return "这一步只是在 macOS 里登记后台服务，不会修改你的课程数据。以后你也可以随时重跑 setup 或 install-daemons 来更新它。"
-        return "这一步的目标是把缺的配置补齐。你可以直接继续、跳过，或者输入 status 查看我当前检测到的缺口。"
+            return t("setup.help.services_details")
+        return t("setup.help.general")
 
     def open_canvas_page(self) -> None:
         import agent
@@ -562,7 +546,9 @@ class SetupConversation:
         # launchd) are no longer routed here; their handlers remain on disk.
         if not status["agent"]["configured"] and "agent" not in self.skipped_steps:
             return "agent"
-        if not self._telecom_creds_complete() and "telecom_account" not in self.skipped_steps:
+        if (not self._telecom_creds_complete()
+                and "telecom_account" not in self.skipped_steps
+                and not getattr(self.args, "skip_credential_prompts", False)):
             return "telecom_account"
         if not chromium_status["ok"] and not self.args.skip_playwright_install and "playwright" not in self.skipped_steps:
             return "playwright"
@@ -576,11 +562,11 @@ class SetupConversation:
         import re as _re
         _API_KEY_RE = _re.compile(r'^[A-Za-z0-9_\-]{16,}$')
 
-        self.say("先把驱动 agent 的大模型 API 配好（OpenAI 兼容接口）。配好后你就能进入真正的 agent 对话。")
-        self.say("推荐使用 DeepSeek 官方 API，Base URL 为 https://api.deepseek.com。")
-        self.say("可选模型：1) deepseek-v4-flash（更快更省，默认）  2) deepseek-v4-pro（更强）。")
-        self.say("也可以使用任意 OpenAI 兼容服务（OpenAI、自建网关等），或 Anthropic Claude（模型名以 claude 开头）。")
-        self.say("请直接把 API Key 粘贴进来；如果你现在不想配，也可以回复 skip。")
+        self.say(t("setup.llm.intro"))
+        self.say(t("setup.llm.provider"))
+        self.say(t("setup.llm.choices"))
+        self.say(t("setup.llm.compatible"))
+        self.say(t("setup.llm.ask_key"))
         while True:
             raw = self.prompt()
 
@@ -598,61 +584,70 @@ class SetupConversation:
                     return self.quit_setup()
                 if intent == "skip":
                     self.skipped_steps.add("agent")
-                    self.say("好的，LLM API 这一步先跳过。")
+                    self.say(t("setup.llm.skipped"))
                     return True
                 if intent in {"yes", "empty"}:
-                    self.say("请直接粘贴你的 API Key（如 sk-...），或者回复 skip 先跳过。")
+                    self.say(t("setup.llm.ask_key"))
                     continue
 
             api_key = stripped
             if not api_key:
-                self.say("没有收到 API Key，请直接粘贴，或者回复 skip。")
+                self.say(t("setup.llm.ask_key"))
                 continue
 
-            # ── 选模型 ──────────────────────────────────────────────────────
-            self.say(f"选择模型：输入 1=deepseek-v4-flash，2=deepseek-v4-pro，"
-                     f"回车用默认（{_DEFAULT_MODEL}）；也可直接输入任意模型名。")
-            model_raw = self.prompt().strip()
+            fields = {}
+            for field, message in (
+                ("model", t("setup.llm.ask_model", model=_DEFAULT_MODEL)),
+                ("base_url", t("setup.llm.ask_url", url=_DEFAULT_BASE)),
+            ):
+                self.say(message)
+                while True:
+                    value = self.prompt()
+                    intent = self.handle_common(value, "agent", status)
+                    if intent == "handled":
+                        continue
+                    if intent == "quit":
+                        return self.quit_setup()
+                    if intent == "skip":
+                        self.skipped_steps.add("agent")
+                        self.say(t("setup.llm.skipped"))
+                        return True
+                    fields[field] = value
+                    break
+            model_raw = fields["model"]
             model = _MODEL_CHOICES.get(model_raw, model_raw) or _DEFAULT_MODEL
-
-            # ── 选 Base URL（可覆盖）────────────────────────────────────────
-            self.say(f"Base URL：回车用默认（{_DEFAULT_BASE}），或粘贴你自己的 OpenAI 兼容地址。")
-            url_raw = self.prompt().strip()
-            base_url = url_raw or _DEFAULT_BASE
+            base_url = fields["base_url"] or _DEFAULT_BASE
 
             # ── 保存前先测试连通性 ──────────────────────────────────────────
-            self.say("正在测试 API 连接，请稍候…")
+            self.say(t("setup.llm.testing"))
             ok, err_msg = _test_llm_connection(base_url, api_key, model)
             if not ok:
-                self.say(f"⚠️  连接测试失败：{err_msg}")
-                self.say("请检查 API Key / 模型名 / Base URL，然后重新粘贴 Key；或者回复 skip 先跳过。")
+                self.say(t("setup.llm.failed", error=err_msg))
+                self.say(t("setup.llm.retry"))
                 continue
 
             # ── 保存到 agent_config.json（load_agent_config 的最高优先级来源）──
             saved = {"base_url": base_url, "api_key": api_key, "model": model}
-            AGENT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            AGENT_CONFIG_PATH.write_text(
-                json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
+            atomic_write_json(AGENT_CONFIG_PATH, saved)
 
-            self.say(f"✅ 连接测试通过，已保存到 {AGENT_CONFIG_PATH.name}。")
-            self.say(f"模型：{model}，Base URL：{base_url}。")
-            self.say("现在你已经具备完整 agent 对话能力了；这个 setup 也会继续帮你把校园配置补齐。")
+            self.say(t("setup.llm.saved", path=AGENT_CONFIG_PATH.name))
+            self.say(t("setup.llm.summary", model=model, url=base_url))
+            self.say(t("setup.llm.ready"))
             return True
 
     def handle_playwright(self, status: dict) -> bool:
-        self.say("我发现 Playwright Chromium 还没准备好。Télécom/IP Paris SSO 自动登录依赖它。")
-        self.say("我现在直接替你安装；如果安装失败，我再告诉你手动处理方式。")
+        self.say(t("setup.playwright.intro"))
+        self.say(t("setup.playwright.installing"))
         if not _install_playwright_chromium():
-            self.say("Playwright Chromium 安装失败了。你可以稍后重试，或者手工运行 python -m playwright install chromium。")
+            self.say(t("setup.playwright.install_failed"))
             self.skipped_steps.add("playwright")
             return True
         chromium_status = _check_playwright_chromium()
         if not chromium_status["ok"]:
-            self.say("Chromium 安装后仍然不可用。你可以稍后重试，或者手工运行 python -m playwright install chromium。")
+            self.say(t("setup.playwright.still_missing"))
             self.skipped_steps.add("playwright")
             return True
-        self.say(f"Chromium 已就绪：{chromium_status['detail']}")
+        self.say(t("setup.playwright.ready", path=chromium_status["detail"]))
         return True
 
     def _telecom_creds_complete(self) -> bool:
@@ -678,16 +673,16 @@ class SetupConversation:
             first = _read_secret(f"{label}: ").strip()
             if not first:
                 return ""
-            self.say(f"请再输入一次{label}以确认。")
-            again = _read_secret(f"再次输入{label}确认: ").strip()
+            self.say(t("setup.password.confirm", label=label))
+            again = _read_secret(t("setup.password.repeat", label=label)).strip()
             if first == again:
                 return first
-            self.say("两次输入不一致，请重新输入。")
+            self.say(t("setup.password.mismatch"))
 
     def handle_telecom_account(self, status: dict) -> bool:
         import agent
-        self.say("现在配置 Télécom Paris 校园账号 —— 用于登录、查成绩 / 课表 / 作业，以及收发邮件。")
-        self.say("先输入学校登录账号（cerbère 登录名，通常形如 abc-25），或回复 skip 跳过。")
+        self.say(t("setup.account.intro"))
+        self.say(t("setup.account.ask_username"))
         while True:
             raw = self.prompt()
             intent = self.handle_common(raw, "telecom_account", status)
@@ -697,28 +692,38 @@ class SetupConversation:
                 return self.quit_setup()
             if intent == "skip":
                 self.skipped_steps.add("telecom_account")
-                self.say("好的，校园账号先跳过。之后可重跑 setup，或手动写 .env。")
+                self.say(t("setup.account.skipped"))
                 return True
             if intent == "empty":
-                self.say("我还没拿到账号。请输入 cerbère 登录名，或回复 skip。")
+                self.say(t("setup.account.empty_username"))
                 continue
             school_username = raw.strip()
             break
 
-        self.say("接下来输入学校登录密码（cerbère 密码，输入会隐藏，需输两遍确认）。直接回车则取消这一步。")
-        school_password = self._read_password_confirmed("学校密码")
+        self.say(t("setup.account.ask_password"))
+        school_password = self._read_password_confirmed(t("setup.password.school"))
         if not school_password:
             self.skipped_steps.add("telecom_account")
-            self.say("没有收到密码，校园账号先不保存。")
+            self.say(t("setup.account.no_password"))
             return True
 
-        self.say("现在配置邮箱。注意：邮箱地址通常和登录账号不同（形如 firstname.lastname@telecom-paris.fr）。")
-        self.say("请输入完整邮箱地址；直接回车则只保存学校账号、跳过邮箱。")
-        email_username = self.prompt().strip()
+        self.say(t("setup.email.intro"))
+        self.say(t("setup.email.ask_address"))
+        while True:
+            email_username = self.prompt().strip()
+            intent = self.handle_common(email_username, "telecom_account", status)
+            if intent == "handled":
+                continue
+            if intent == "quit":
+                return self.quit_setup()
+            if intent in {"skip", "empty"}:
+                email_username = ""
+                self.say(t("setup.email.skipped"))
+            break
         email_password = ""
         if email_username:
-            self.say("邮箱密码（输入会隐藏，需输两遍确认）。直接回车则跳过邮箱密码（之后可手动补 EMAIL_PASSWORD）。")
-            email_password = self._read_password_confirmed("邮箱密码")
+            self.say(t("setup.email.ask_password"))
+            email_password = self._read_password_confirmed(t("setup.password.email"))
 
         result = agent.tool_save_credentials(
             school_id="telecom-paris",
@@ -727,17 +732,17 @@ class SetupConversation:
             email_username=email_username,
             email_password=email_password,
         )
-        saved = "、".join(result.get("saved", [])) if result else ""
-        self.say(f"✅ 已保存：{saved or '校园账号'}。")
+        saved = ", ".join(result.get("saved", [])) if result else ""
+        self.say(t("setup.credentials.saved", fields=saved or t("setup.account.label")))
 
         if email_username and email_password:
-            self.say("正在测试邮箱 IMAP 连接（z.imt.fr）…")
+            self.say(t("setup.email.testing"))
             ok, err = self._test_email_login()
             if ok:
-                self.say("✅ 邮箱连接成功，收发邮件已就绪。")
+                self.say(t("setup.email.connected"))
             else:
-                self.say(f"⚠️ 邮箱连接失败：{err}")
-                self.say("多半是邮箱地址或密码不对（地址要用完整邮箱，不是登录账号）。可重跑 setup 或手动改 .env 的 EMAIL_USERNAME / EMAIL_PASSWORD。")
+                self.say(t("setup.email.failed"))
+                self.say(t("setup.email.retry"))
         return True
 
     def handle_canvas(self, status: dict) -> bool:
@@ -803,10 +808,10 @@ class SetupConversation:
         existing = [item["label"] for item in launchd_info["existing"]]
         missing = [item["label"] for item in launchd_info["missing"]]
         if existing:
-            self.say(f"我已经检测到这些 LaunchAgent 文件：{', '.join(existing)}。")
+            self.say(t("setup.services.detected", services=", ".join(existing)))
         if missing:
-            self.say(f"这些后台服务还没装好：{', '.join(missing)}。")
-        self.say("如果你愿意，我现在就把日报、提醒和 Telegram bot 的 macOS 后台服务写好并装载。")
+            self.say(t("setup.services.missing", services=", ".join(missing)))
+        self.say(t("setup.services.offer"))
         while True:
             raw = self.prompt()
             intent = self.handle_common(raw, "launchd", status)
@@ -816,47 +821,47 @@ class SetupConversation:
                 return self.quit_setup()
             if intent == "skip":
                 self.skipped_steps.add("launchd")
-                self.say("好，后台服务这一步先不动。")
+                self.say(t("setup.services.unchanged"))
                 return True
             if intent in {"yes", "empty", "text"}:
                 try:
                     payload = _install_launchd(self.args)
                 except RuntimeError as exc:
-                    self.say(f"后台服务安装失败：{exc}")
+                    self.say(t("setup.services.failed", error=exc))
                     self.skipped_steps.add("launchd")
                     return True
-                self.say(f"后台服务已经写入 {payload['output_dir']}。")
+                self.say(t("setup.services.installed", path=payload["output_dir"]))
                 for service in payload["services"]:
                     print(f"- {service['label']} -> {service['plist_path']}")
                 return True
-            self.say("这一步你可以回复继续或者 skip。")
+            self.say(t("setup.services.controls"))
 
     def finish(self) -> int:
         _maybe_create_skeleton_config()
         status = _doctor_status()
-        self.say("这轮 setup 我已经带你走完了。最后给你一个收口摘要。")
+        self.say(t("setup.finish.summary"))
         _print_setup_status(status)
         if sys.platform == "darwin" and _launchd_state(self.args)["all_present"]:
-            self.say("macOS 后台服务也已经就绪。")
+            self.say(t("setup.services.ready"))
 
         recommendations = _build_recommendations(status)
         if recommendations:
-            print("\nNext:")
+            print("\n" + t("setup.next"))
             for item in recommendations:
                 print(f"- {item}")
         else:
-            self.say("核心配置已经齐了。校园平台（作业 / 课表 / 成绩）用 telecom-agent login 登录后即可使用。")
+            self.say(t("setup.finish.campus_ready"))
 
         if not status["agent"]["configured"]:
-            self.say(f"模型 API 还没配好，所以这次还不能直接启动智能体。配好后直接运行 telecom-agent 就能进入主对话。")
-            self.say("如果以后想重新检查环境，直接运行 telecom-agent setup 或 telecom-agent doctor。")
+            self.say(t("setup.finish.not_ready", path=AGENT_CONFIG_PATH))
+            self.say(t("setup.finish.recheck"))
             return 0
 
         if recommendations:
-            self.say("基础配置已就绪，智能体可以启动了。")
+            self.say(t("setup.finish.ready"))
 
-        self.say("如果你愿意，我现在就直接启动 Telecom Agent 主对话。你也可以先结束 setup，之后手动运行 telecom-agent。")
-        self.say("你可以回复继续启动，或者回复 skip 先结束 setup。")
+        self.say(t("setup.finish.offer"))
+        self.say(t("setup.finish.controls"))
         while True:
             raw = self.prompt()
             intent = self.handle_common(raw, "finish", status)
@@ -866,15 +871,15 @@ class SetupConversation:
                 if intent == "quit":
                     self.quit_setup()
                     return 0
-                self.say("好的，这次 setup 到这里结束。之后你随时可以直接运行 telecom-agent。")
-                self.say("如果以后想重新检查环境，直接运行 telecom-agent setup 或 telecom-agent doctor。")
+                self.say(t("setup.finish.closed"))
+                self.say(t("setup.finish.recheck"))
                 return 0
             if intent in {"yes", "empty"}:
                 return self.launch_main_agent()
-            self.say("你可以回复继续启动，或者回复 skip 先结束 setup。")
+            self.say(t("setup.finish.controls"))
 
     def launch_main_agent(self) -> int:
-        self.say("正在启动 Telecom Agent 主对话。之后你可以直接描述需求，或者输入 /help 查看命令。")
+        self.say(t("setup.finish.launching"))
         old_argv = sys.argv[:]
         sys.argv = ["agent"]
         try:
@@ -888,32 +893,33 @@ class SetupConversation:
             sys.argv = old_argv
 
     def run(self) -> int:
-        self.say("我是 Telecom Agent 的 setup assistant。我会帮你配好驱动 agent 的大模型 API，并确保 Playwright（校园登录要用）就绪。")
-        self.say("过程中你可以随时输入 status、help、skip 或 quit。")
+        self.say(t("setup.conversation.greeting"))
+        self.say(t("setup.conversation.intro"))
+        self.say(t("setup.help.controls"))
         _print_runtime_summary()
 
-        self.say("我先完成基础依赖检查。")
+        self.say(t("setup.dependency.checking"))
         dependency_results, fatal_errors = _dependency_checks()
         for result in dependency_results:
             _print_check(str(result["name"]), bool(result["ok"]), str(result["detail"]))
         if fatal_errors:
-            self.say("当前还有硬性依赖缺失，所以这轮 setup 不能继续。")
+            self.say(t("setup.dependency.blocked"))
             for item in fatal_errors:
                 print(f"- {item}")
-            self.say("先把这些依赖补齐，再重新运行 telecom-agent setup。")
+            self.say(t("setup.dependency.retry"))
             return 1
 
         chromium_status = _check_playwright_chromium()
-        _print_check("Chromium browser", bool(chromium_status["ok"]), str(chromium_status["detail"]))
+        _print_check(t("setup.playwright.browser"), bool(chromium_status["ok"]), str(chromium_status["detail"]))
 
         initial_agent_save = _apply_agent_config_updates(_cli_agent_updates(self.args))
         if initial_agent_save:
-            self.say(f"我已经先保存了命令行里的模型配置：{initial_agent_save['model']} @ {initial_agent_save['base_url']}。")
+            self.say(t("setup.llm.saved_cli", model=initial_agent_save["model"], url=initial_agent_save["base_url"]))
 
         initial_updates = _cli_credential_updates(self.args)
         initial_save = _apply_credential_updates(initial_updates)
         if initial_save:
-            self.say("我已经先保存了你通过命令行传进来的凭据。")
+            self.say(t("setup.credentials.applied_cli"))
 
         status = _doctor_status()
         while True:
@@ -930,74 +936,90 @@ class SetupConversation:
 
 
 def run_setup_wizard(args: argparse.Namespace) -> int:
-    if args.assume_yes:
-        return _run_automatic_setup(args)
-    return SetupConversation(args).run()
+    interactive = not args.assume_yes and sys.stdin.isatty()
+    try:
+        i18n.ensure_language_selected(interactive=interactive)
+    except (EOFError, KeyboardInterrupt):
+        print(t("setup.cancelled"))
+        return 0
+    except OSError:
+        # The shared selector has already printed its localized save error.
+        return 1
+    try:
+        if not interactive:
+            return _run_automatic_setup(args)
+        return SetupConversation(args).run()
+    except (EOFError, KeyboardInterrupt):
+        print(t("setup.cancelled"))
+        return 0
+    except OSError:
+        print(t("setup.save_failed"))
+        return 1
 
 
 def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser], parse_hhmm) -> None:
     parser = subparsers.add_parser(
         "setup",
-        help="run the conversational first-run setup assistant",
+        help=t("setup.cli.description"),
     )
-    parser.add_argument("--yes", dest="assume_yes", action="store_true", help="accept default yes/no prompts")
+    parser.add_argument("--yes", dest="assume_yes", action="store_true", help=t("setup.cli.yes"))
     parser.add_argument(
         "--skip-playwright-install",
         action="store_true",
-        help="do not try to install Playwright Chromium automatically",
+        help=t("setup.cli.skip_playwright"),
     )
     parser.add_argument(
         "--skip-credential-prompts",
         action="store_true",
-        help="do not ask for Telecom school or email credentials",
+        help=t("setup.cli.skip_credentials"),
     )
     parser.add_argument(
         "--skip-launchd",
         action="store_true",
-        help="skip macOS launchd installation",
+        help=t("setup.cli.skip_launchd"),
     )
     parser.add_argument(
         "--write-daemons-only",
         action="store_true",
-        help="write background service files without loading them",
+        help=t("setup.cli.write_only"),
     )
     parser.add_argument(
         "--output-dir",
         default=None,
-        help="directory where service files will be written (default: platform standard path)",
+        help=t("setup.cli.output_dir"),
     )
     parser.add_argument(
         "--python-executable",
         default=sys.executable,
-        help="python executable that background services should use",
+        help=t("setup.cli.python"),
     )
     parser.add_argument(
         "--services",
         nargs="+",
         choices=available_service_names(),
-        help="subset of background services to install",
+        help=t("setup.cli.services"),
     )
     parser.add_argument(
         "--daily-report-time",
         type=parse_hhmm,
         default=(22, 0),
-        help="daily report schedule in HH:MM, default 22:00",
+        help=t("setup.cli.report_time"),
     )
     parser.add_argument(
         "--remind-interval",
         type=int,
         default=60,
-        help="reminder daemon interval in seconds, default 60",
+        help=t("setup.cli.remind_interval"),
     )
     parser.add_argument(
         "--telegram-throttle",
         type=int,
         default=10,
-        help="service throttle interval for telegram bot restarts, default 10",
+        help=t("setup.cli.telegram_throttle"),
     )
-    parser.add_argument("--school-username", default="", help="Telecom Paris SSO username to save")
-    parser.add_argument("--email-username", default="", help="Telecom Paris mailbox address to save")
-    parser.add_argument("--llm-base-url", default="", help="LLM API base URL to save")
-    parser.add_argument("--llm-api-key", default="", help="LLM API key to save")
-    parser.add_argument("--llm-model", default="", help="LLM model name to save")
+    parser.add_argument("--school-username", default="", help=t("setup.cli.school_username"))
+    parser.add_argument("--email-username", default="", help=t("setup.cli.email_username"))
+    parser.add_argument("--llm-base-url", default="", help=t("setup.cli.llm_url"))
+    parser.add_argument("--llm-api-key", default="", help=t("setup.cli.llm_key"))
+    parser.add_argument("--llm-model", default="", help=t("setup.cli.llm_model"))
     parser.set_defaults(func=run_setup_wizard)

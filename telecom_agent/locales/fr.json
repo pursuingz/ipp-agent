@@ -1,4 +1,6 @@
 {
+  "language.confirmed": "Langue sélectionnée : français.\nCommençons la configuration de Telecom Agent.",
+  "language.save_failed": "Impossible d'enregistrer la langue. La configuration est interrompue ; vérifiez l'accès au dossier de configuration et réessayez.",
   "cli.ready": "Prêt. Tapez votre message.",
   "cli.unknown_backend": "Backend inconnu : {name}",
   "cli.no_api_key": "Aucune clé API LLM configurée. Lancez `telecom-agent setup`.",

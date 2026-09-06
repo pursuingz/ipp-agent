@@ -16,9 +16,11 @@ a local web config UI, and an MCP server for AI-agent integration.
 > live in `telecom_agent/campus/` (Moodle WS + SynapseS, reached via
 > `telecom-agent login`). The chat agent exposes `get_ddls` / `get_schedule` /
 > `get_grades`; the old SJTU-portal tools and credential fields have been
-> removed from its reachable surface. The `SYSTEM_PROMPT` is English and
-> language-adaptive (EN/FR/ZH); UI i18n covers en/fr/zh (foundation — full-surface
-> translation is still in progress).
+> removed from its reachable surface. The `SYSTEM_PROMPT` is English; the shared
+> prompt builder injects the selected default reply language (EN/FR/ZH).
+> First-run setup asks for language and persists the preference. Active UI,
+> bots, and notifications use the same catalogs; original content and external
+> service/installer diagnostics are not translated.
 >
 > **Kept bots:** Telegram + WeChat. **Disconnected (files on disk, not wired
 > into the CLI):** `scripts/feishu_bot.py`, `scripts/qq_bot.py`,
@@ -76,6 +78,12 @@ pytest -k "test_function_name"  # run tests matching a pattern
 Tests live in `tests/`, discovered via `pytest.ini`. On Windows, run pytest
 through the project venv (`.venv/Scripts/python.exe -m pytest`) — the system
 Python typically lacks `requests` and the other pinned deps.
+
+Repository-root `.tmp_*/` and `.test_runtime_*/` directories are reserved for
+isolated verification output. Use a fresh directory per run. They are ignored
+by Git; do not put source code there, and do not remove them without the user's
+approval. Manual preview helpers belong in `tests/` and must disable real
+credential loading and legacy migration.
 
 ## Environment variables
 
@@ -146,12 +154,27 @@ telecom_agent/
 
 ### Key design patterns
 
+**Localization resources**: `locales/en.json`, `fr.json`, and `zh.json` hold
+shared messages. Larger surfaces use `locales/<namespace>.<language>.json`
+(for example `setup.fr.json`), merged by `i18n.py`. Keys are namespaced and
+must be unique across files, with identical keys and format placeholders in
+all three languages. Add translations together; do not use source-string
+replacement or translate user content. Resolve messages at call time with
+`t(key, lang=optional_language, **values)`. Keep tests under `tests/`, using
+isolated runtime paths rather than real credentials or notification channels.
+
 **ConfigStore singleton** (`config.py`): Access `config.json` through
 `ConfigStore()` (or the exported `cfg`), not raw `json.loads()`. Call
 `reload_if_changed()` at request boundaries before reading cached values.
 It provides typed accessors and atomic updates. Test it with isolated paths
 and a reset singleton. LLM settings in `agent_config.json` use
 `read_json_safe` / `atomic_write_json` separately.
+
+**Language lifecycle**: Initialize CLI language before building help. Persist
+only explicit selection (`language` plus `language_selected`); `--lang` remains
+process-only. Web tools use `language_context(lang)` with ContextVar isolation,
+not global mutations. Build/refresh every chat prompt with the shared helpers;
+store machine error metadata independently of translated text.
 
 **Atomic writes** (`paths.py`): Always use `atomic_write_json(path, data)` for
 persistent state files — it writes a temp file then `os.replace()`s, so a crash
@@ -211,8 +234,9 @@ New code should go into `telecom_agent/`, not these root or script files.
 
 The fork has progressed through phases 1–7 (skeleton rename + i18n foundation →
 multi-school login → Moodle DDL → SynapseS schedule/grades → SJTU cleanup →
-telecom-ized CLI/bots → close-out). Remaining known work: full-surface i18n
-(web UI + wizard), the `tools.py` by-category split (deferred, incremental),
+telecom-ized CLI/bots → close-out). First-run language selection and active
+EN/FR/ZH surfaces are implemented; real-service multilingual acceptance remains
+to be run by users. Remaining known work: the `tools.py` by-category split (deferred, incremental),
 removal of the disconnected `scripts/` bots after backup, and adaptation of
 the deferred Canvas homework flow to Moodle. `.github/workflows/test.yml`
 runs pytest on Linux with Python 3.11 and 3.13 for main pushes and pull

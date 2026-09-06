@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import requests
+from telecom_agent.i18n import t
 
 # ---------------------------------------------------------------------------
 # Timezone constant for IP-Paris schools
@@ -64,14 +65,14 @@ def _ws_call(base_url: str, token: str, wsfunction: str, **params) -> Any:
         resp.raise_for_status()
         data = resp.json()
     except requests.RequestException as exc:
-        raise MoodleWSError(str(exc)) from exc
+        raise MoodleWSError(t("campus.moodle.request_failed", details=str(exc))) from exc
 
     if isinstance(data, dict) and "exception" in data:
         errorcode = data.get("errorcode", "")
         message = data.get("message", "")
         if errorcode in _AUTH_ERRORCODES:
-            raise MoodleAuthError(message)
-        raise MoodleWSError(f"{errorcode}: {message}")
+            raise MoodleAuthError(t("campus.moodle.auth_failed", details=message))
+        raise MoodleWSError(t("campus.moodle.api_failed", code=errorcode, details=message))
 
     return data
 
@@ -195,8 +196,7 @@ def moodle_ddls(
 
     if not token or not base:
         raise MoodleAuthError(
-            f"no Moodle WS token for school '{school.id}' — "
-            f"run `telecom-agent login --school {school.id}`"
+            t("campus.moodle.missing_token", school=school.id)
         )
 
     if now is None:

@@ -74,7 +74,8 @@ def install(
 ) -> dict:
     """启动 psmux 分离会话来运行后台服务。"""
     if not _find_psmux():
-        raise RuntimeError("未找到 psmux，请先安装：winget install psmux")
+        from telecom_agent.i18n import t
+        raise RuntimeError(t("runtime.psmux_missing"))
 
     py = str(python_executable or Path(sys.executable))
     selected = set(service_names or _SERVICE_SPECS.keys())

@@ -21,6 +21,10 @@ TG_PATH = ROOT / "scripts" / "telegram_bot.py"
 
 @pytest.fixture
 def tg(monkeypatch, tmp_path):
+    from telecom_agent import i18n
+    from telecom_agent.config import ConfigStore
+    monkeypatch.setattr(i18n, "_current", "zh")
+    monkeypatch.setattr(ConfigStore, "_instance", None)
     monkeypatch.setitem(sys.modules, "telebot", MagicMock())
     import telecom_agent.paths as paths
     cfg = tmp_path / "config.json"

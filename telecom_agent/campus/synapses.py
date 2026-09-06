@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 import requests
+from telecom_agent.i18n import t
 from bs4 import BeautifulSoup, NavigableString
 
 if TYPE_CHECKING:
@@ -99,15 +100,13 @@ def _synapses_get(
             allow_redirects=False,
         )
     except requests.RequestException as exc:
-        raise SynapsesError(str(exc)) from exc
+        raise SynapsesError(t("campus.synapses.request_failed", details=str(exc))) from exc
 
     if 300 <= resp.status_code < 400:
         # Redirect to the /login shell — the synapses session is missing/expired.
         # Do NOT log cookie values.
         raise SynapsesAuthError(
-            "SynapseS session not authenticated "
-            f"(HTTP {resp.status_code} redirect to /login) — "
-            "run `telecom-agent login`"
+            t("campus.synapses.redirect", status=resp.status_code)
         )
 
     return resp
@@ -209,16 +208,14 @@ def synapses_schedule(
     """
     if not school.synapses_base_url:
         raise SynapsesAuthError(
-            f"no SynapseS base_url configured for school '{school.id}' — "
-            f"run `telecom-agent login --school {school.id}`"
+            t("campus.synapses.missing_url", school=school.id)
         )
 
     host = urllib.parse.urlparse(school.synapses_base_url).netloc
     cookies = (session.get("cookies") or {}).get(host, {})
     if not cookies:
         raise SynapsesAuthError(
-            f"no SynapseS session cookies for school '{school.id}' — "
-            f"run `telecom-agent login --school {school.id}`"
+            t("campus.synapses.missing_cookies", school=school.id)
         )
 
     params = {
@@ -235,12 +232,12 @@ def synapses_schedule(
         data = resp.json()
     except ValueError as exc:
         raise SynapsesError(
-            f"SynapseS schedule response for '{school.id}' was not JSON"
+            t("campus.synapses.invalid_json", school=school.id)
         ) from exc
 
     if not isinstance(data, list):
         raise SynapsesError(
-            f"SynapseS schedule response for '{school.id}' was not a JSON list"
+            t("campus.synapses.invalid_list", school=school.id)
         )
 
     events = parse_events(data, tz=PARIS_TZ)
@@ -391,8 +388,7 @@ def synapses_grades(school: "School", session: dict) -> list[dict]:
     """
     if not school.synapses_base_url:
         raise SynapsesAuthError(
-            f"no SynapseS base_url configured for school '{school.id}' — "
-            f"run `telecom-agent login --school {school.id}`"
+            t("campus.synapses.missing_url", school=school.id)
         )
 
     base = school.synapses_base_url
@@ -400,17 +396,14 @@ def synapses_grades(school: "School", session: dict) -> list[dict]:
     cookies = (session.get("cookies") or {}).get(host, {})
     if not cookies:
         raise SynapsesAuthError(
-            f"no SynapseS session cookies for school '{school.id}' — "
-            f"run `telecom-agent login --school {school.id}`"
+            t("campus.synapses.missing_cookies", school=school.id)
         )
 
     home = _synapses_get(base, cookies, "/", xhr=False).text
     dossier_id, inscription_ids = discover_dossier_ids(home)
     if not inscription_ids:
         raise SynapsesAuthError(
-            f"SynapseS session for school '{school.id}' is not authenticated "
-            "(no enrollments visible on the homepage) — "
-            f"run `telecom-agent login --school {school.id}`"
+            t("campus.synapses.no_enrollments", school=school.id)
         )
 
     referer = (

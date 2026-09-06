@@ -6,15 +6,46 @@ import runpy
 import sys
 from pathlib import Path
 
-from telecom_agent import __version__
+from telecom_agent import __version__, i18n
 from telecom_agent.campus.ddl import collect_ddls
 from telecom_agent.campus.grades import collect_grades
 from telecom_agent.campus.schedule import collect_schedule
 from telecom_agent.config import cfg
+from telecom_agent.i18n import t
 from telecom_agent.paths import describe_runtime_paths
 from telecom_agent.scheduler import available_service_names, current_platform_name, install_daemons
 from telecom_agent.setup_wizard import register_setup_parser
 from telecom_agent.terminal_ui import print_json
+
+
+class _LocalizedHelpFormatter(argparse.HelpFormatter):
+    def add_usage(self, usage, actions, groups, prefix=None):
+        super().add_usage(usage, actions, groups,
+                          prefix=t("cli.parser.usage") if prefix is None else prefix)
+
+
+class _LocalizedArgumentParser(argparse.ArgumentParser):
+    """Localize our parser without changing argparse's process-global gettext."""
+
+    def __init__(self, *args, **kwargs):
+        add_help = kwargs.pop("add_help", True)
+        kwargs.setdefault("formatter_class", _LocalizedHelpFormatter)
+        super().__init__(*args, add_help=False, **kwargs)
+        self._positionals.title = t("cli.parser.positionals")
+        self._optionals.title = t("cli.parser.options")
+        if add_help:
+            self.add_argument("-h", "--help", action="help", help=t("cli.parser.help"))
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        # argparse diagnostics retain argument names and third-party details.
+        self.exit(2, t("cli.parser.error", prog=self.prog) + "\n"
+                  + t("cli.error.details", details=message) + "\n")
+
+
+def _print_error(key: str, exc: Exception) -> None:
+    print(t(key), file=sys.stderr)
+    print(t("cli.error.details", details=str(exc)), file=sys.stderr)
 
 
 def _resolve_script_path(script_name: str) -> Path:
@@ -27,7 +58,8 @@ def _resolve_script_path(script_name: str) -> Path:
         if candidate.exists():
             return candidate
     raise FileNotFoundError(
-        f"script not found for '{script_name}'. tried: " + ", ".join(str(p) for p in candidates)
+        t("cli.error.script_not_found", name=script_name,
+          paths=", ".join(str(p) for p in candidates))
     )
 
 
@@ -94,13 +126,13 @@ def _cmd_update(args: argparse.Namespace) -> int:
         pip = Path(sys.executable).parent / "pip3"
 
     print("telecom-agent update")
-    print(f"  当前版本：{__version__}")
-    print(f"  项目目录：{PROJECT_ROOT}")
+    print(t("cli.update.version", version=__version__))
+    print(t("cli.update.project", path=PROJECT_ROOT))
 
     # ── 0. 前置检查 ────────────────────────────────────────────────────────
     git = shutil.which("git")
     if not git:
-        print("[!] 未找到 git，无法更新代码。请安装 Git 后重试。")
+        print(t("cli.update.git_missing"))
         return 1
 
     is_git_repo = False
@@ -114,8 +146,8 @@ def _cmd_update(args: argparse.Namespace) -> int:
         pass
 
     if not is_git_repo:
-        print(f"[!] {PROJECT_ROOT} 不是 Git 仓库，无法自动更新。")
-        print("   请确认项目是通过 git clone 安装的。")
+        print(t("cli.update.not_repo", path=PROJECT_ROOT))
+        print(t("cli.update.clone_hint"))
         return 1
 
     # ── 1. 显示待更新内容 ──────────────────────────────────────────────────
@@ -127,13 +159,13 @@ def _cmd_update(args: argparse.Namespace) -> int:
         ).stdout.decode().strip()
 
         # 尝试获取远端最新
-        print("\n正在检查远端更新…")
+        print(t("cli.update.checking"))
         fetch_result = subprocess.run(
             [git, "fetch", "--quiet", "--no-tags", "origin"],
             cwd=str(PROJECT_ROOT), capture_output=True, timeout=30,
         )
         if fetch_result.returncode != 0:
-            print("[!] 无法连接到远端仓库，请检查网络。")
+            print(t("cli.update.fetch_failed"))
             if not args.upgrade_deps and not args.update_playwright:
                 return 1
         else:
@@ -155,7 +187,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
                 ).stdout.decode().strip()
 
                 if local_hash == remote_hash:
-                    print("[OK] 已是最新版本，无需更新。")
+                    print(t("cli.update.up_to_date"))
                     if not args.upgrade_deps and not args.update_playwright:
                         return 0
                 else:
@@ -164,7 +196,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
                         [git, "rev-list", "--count", f"{local_hash}..{remote_hash}"],
                         cwd=str(PROJECT_ROOT), capture_output=True, timeout=5,
                     ).stdout.decode().strip()
-                    print(f"\n发现 {behind} 个新提交：")
+                    print(t("cli.update.commits", count=behind))
                     log_result = subprocess.run(
                         [git, "log", "--oneline", f"{local_hash}..{remote_hash}", "-10"],
                         cwd=str(PROJECT_ROOT), capture_output=True, timeout=5,
@@ -176,7 +208,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
 
     # ── 2. git pull ────────────────────────────────────────────────────────
     if not args.skip_git:
-        print("\n正在拉取最新代码…")
+        print(t("cli.update.pulling"))
         # 先尝试 fast-forward（最简单，无冲突）
         result = subprocess.run(
             [git, "pull", "--ff-only"],
@@ -184,28 +216,28 @@ def _cmd_update(args: argparse.Namespace) -> int:
             capture_output=True, text=True,
         )
         if result.returncode == 0:
-            print("[OK] 代码已更新。")
+            print(t("cli.update.code_updated"))
         else:
-            print("[!] Fast-forward update is not possible; no history-changing command was run.")
+            print(t("cli.update.diverged"))
             print(f"    cd {PROJECT_ROOT}")
             print("    git status")
             print("    git log --oneline --decorate -5")
-            print("    Resolve the branch divergence manually, then rerun telecom-agent update.")
+            print(t("cli.update.resolve_hint"))
             return 1
 
     # ── 3. pip install -e . ────────────────────────────────────────────────
-    print("\n正在重新安装…")
+    print(t("cli.update.installing"))
     pip_cmd = [sys.executable, "-m", "pip", "install", "-e", str(PROJECT_ROOT), "--quiet"]
     if args.upgrade_deps:
         pip_cmd.append("--upgrade")
     result = subprocess.run(pip_cmd)
     if result.returncode != 0:
-        print("[!] 依赖安装失败，请手动运行: pip install -e " + str(PROJECT_ROOT))
+        print(t("cli.update.install_failed", path=PROJECT_ROOT))
         return 1
 
     # ── 4. 可选：更新 Playwright Chromium ─────────────────────────────────
     if args.update_playwright:
-        print("正在更新 Playwright Chromium…")
+        print(t("cli.update.playwright"))
         subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"])
 
     # ── 5. Windows 上写兜底 .pth 确保 editable install 路径不丢失 ────
@@ -216,9 +248,9 @@ def _cmd_update(args: argparse.Namespace) -> int:
             if sp_dirs:
                 pth_path = Path(sp_dirs[0]) / "telecom_agent_editable_path.pth"
                 pth_path.write_text(str(PROJECT_ROOT) + "\n", encoding="utf-8")
-                print(f"已刷新 .pth 文件：{pth_path}")
+                print(t("cli.update.pth_refreshed", path=pth_path))
         except Exception as _e:
-            print(f"（写 .pth 失败，非致命：{_e}）")
+            print(t("cli.update.pth_failed", details=str(_e)))
 
     # ── 6. 打印新版本 ────────────────────────────────────────────────────
     try:
@@ -227,9 +259,9 @@ def _cmd_update(args: argparse.Namespace) -> int:
         importlib.reload(_pkg)
         new_version = _pkg.__version__
     except Exception:
-        new_version = "（重新打开终端后生效）"
-    print(f"\n[OK] 更新完成！当前版本：{new_version}")
-    print("  如果 bot 等功能未生效，请重新打开终端。")
+        new_version = t("cli.update.version_pending")
+    print(t("cli.update.complete", version=new_version))
+    print(t("cli.update.restart_hint"))
     return 0
 
 
@@ -238,50 +270,34 @@ def _cmd_chat(args: argparse.Namespace) -> int:
 
 
 def _cmd_login(args: argparse.Namespace) -> int:
-    from telecom_agent.config import cfg
     from telecom_agent.campus.auth import login_school, ManualLoginRequired
 
-    schools = cfg.enabled_schools()
-    if getattr(args, "school", None):
-        schools = [s for s in schools if s.id == args.school]
-        if not schools:
-            print(f"No enabled school with id '{args.school}'. "
-                  f"Check config.json 'schools'.")
-            return 1
-    if not schools:
-        print("No enabled schools configured. Add them under 'schools' in config.json.")
+    schools = _filter_enabled_schools(args)
+    if schools is None:
         return 1
 
     rc = 0
     for s in schools:
-        print(f"[*] Logging in to {s.id} …")
+        print(t("cli.login.start", school=s.id))
         try:
             res = login_school(s, headless=not getattr(args, "show", False))
             tok = res.get("ws_token") or ""
-            print(f"    ok — ws_token={'set' if tok else 'EMPTY'}, "
-                  f"cookie domains: {', '.join(res.get('cookies', {})) or 'none'}")
+            print(t("cli.login.success", state=t("cli.login.token_set" if tok else "cli.login.token_empty"),
+                    domains=', '.join(res.get('cookies', {})) or t("cli.login.no_domains")))
             if not tok:
-                print("    warning: no Moodle WS token captured "
-                      "(see Phase 2 smoke note); session cookies still saved.")
+                print(t("cli.login.no_token"))
         except ManualLoginRequired as e:
-            print(f"    manual login required: {e}")
+            print(t("cli.login.manual", details=str(e)))
             rc = 1
         except Exception as e:  # pragma: no cover
-            print(f"    failed: {e}")
+            print(t("cli.login.failed", details=str(e)))
             rc = 1
     return rc
 
 
 def _cmd_ddl(args: argparse.Namespace) -> int:
-    schools = cfg.enabled_schools()
-    if getattr(args, "school", None):
-        schools = [s for s in schools if s.id == args.school]
-        if not schools:
-            print(f"No enabled school with id '{args.school}'. "
-                  f"Check config.json 'schools'.")
-            return 1
-    if not schools:
-        print("No enabled schools configured. Add them under 'schools' in config.json.")
+    schools = _filter_enabled_schools(args)
+    if schools is None:
         return 1
 
     include_past = getattr(args, "all", False)
@@ -289,12 +305,13 @@ def _cmd_ddl(args: argparse.Namespace) -> int:
 
     if not items:
         if include_past:
-            print("No Moodle assignments found.")
+            print(t("cli.ddl.empty_all"))
         else:
-            print("No upcoming or recently overdue Moodle assignments found.")
+            print(t("cli.ddl.empty"))
         return 0
 
-    print(f"{'Due':<17}  {'St':2}  {'School':<12}  {'Course'} — Assignment")
+    print(f"{t('cli.columns.due'):<17}  {t('cli.columns.status'):2}  "
+          f"{t('cli.columns.school'):<12}  {t('cli.columns.course')} — {t('cli.columns.assignment')}")
     print("-" * 70)
     for item in items:
         due_str = item["due"].strftime("%Y-%m-%d %H:%M")
@@ -313,7 +330,7 @@ def _parse_ymd(value: str):
     try:
         return datetime.datetime.strptime(value, "%Y-%m-%d").date()
     except ValueError:
-        raise argparse.ArgumentTypeError(f"expected a YYYY-MM-DD date, got '{value}'")
+        raise argparse.ArgumentTypeError(t("cli.validation.date", value=value))
 
 
 def _filter_enabled_schools(args: argparse.Namespace):
@@ -326,11 +343,10 @@ def _filter_enabled_schools(args: argparse.Namespace):
     if getattr(args, "school", None):
         schools = [s for s in schools if s.id == args.school]
         if not schools:
-            print(f"No enabled school with id '{args.school}'. "
-                  f"Check config.json 'schools'.")
+            print(t("cli.schools.unknown", school=args.school))
             return None
     if not schools:
-        print("No enabled schools configured. Add them under 'schools' in config.json.")
+        print(t("cli.schools.empty"))
         return None
     return schools
 
@@ -345,14 +361,15 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
     items = collect_schedule(schools=schools, start=start, end=end)
 
     if not items:
-        print("No classes in the selected window.")
+        print(t("cli.schedule.empty"))
         return 0
 
-    print(f"{'When':<24}  {'Room':<16}  {'School':<12}  Course")
+    print(f"{t('cli.columns.when'):<24}  {t('cli.columns.room'):<16}  "
+          f"{t('cli.columns.school'):<12}  {t('cli.columns.course')}")
     print("-" * 78)
     for item in items:
         start_dt = item["start"]
-        when = f"{start_dt.strftime('%a %d %b %H:%M')}–{item['end'].strftime('%H:%M')}"
+        when = f"{start_dt.strftime('%Y-%m-%d %H:%M')}–{item['end'].strftime('%H:%M')}"
         room = item["room"] or "—"
         school = item["school"]
         course = item.get("description") or item["title"]
@@ -370,11 +387,12 @@ def _cmd_grades(args: argparse.Namespace) -> int:
     rows = collect_grades(schools=schools)
 
     if not rows:
-        print("No grades found.")
+        print(t("cli.grades.empty"))
         return 0
 
-    print(f"{'Code':<16}  {'Période':<10}  {'Coeff':>5}  {'Note':>6}  "
-          f"{'ECTS':>7}  {'School':<12}  Course")
+    print(f"{t('cli.columns.code'):<16}  {t('cli.columns.period'):<10}  "
+          f"{t('cli.columns.coefficient'):>5}  {t('cli.columns.grade'):>6}  "
+          f"{'ECTS':>7}  {t('cli.columns.school'):<12}  {t('cli.columns.course')}")
     print("-" * 92)
     for r in rows:
         note = r.get("note") or "—"
@@ -431,11 +449,11 @@ def _parse_kv_items(items: list[str] | None) -> dict[str, str]:
     result: dict[str, str] = {}
     for item in items or []:
         if "=" not in item:
-            raise ValueError(f"Expected KEY=VALUE, got: {item}")
+            raise ValueError(t("cli.validation.key_value", value=item))
         key, value = item.split("=", 1)
         key = key.strip()
         if not key:
-            raise ValueError(f"Empty key in: {item}")
+            raise ValueError(t("cli.validation.empty_key", value=item))
         result[key] = value
     return result
 
@@ -475,7 +493,7 @@ def _cmd_add_skill(args: argparse.Namespace) -> int:
         try:
             content = Path(args.content_file).read_text(encoding="utf-8")
         except OSError as exc:
-            print(f"failed to read --content-file: {exc}", file=sys.stderr)
+            _print_error("cli.error.content_file", exc)
             return 1
     payload = tool_add_skill(
         name=args.name,
@@ -519,9 +537,9 @@ def _parse_hhmm(value: str) -> tuple[int, int]:
         hour = int(hour_text)
         minute = int(minute_text)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("time must be in HH:MM format") from exc
+        raise argparse.ArgumentTypeError(t("cli.validation.time")) from exc
     if not 0 <= hour <= 23 or not 0 <= minute <= 59:
-        raise argparse.ArgumentTypeError("time must be in HH:MM format")
+        raise argparse.ArgumentTypeError(t("cli.validation.time"))
     return hour, minute
 
 
@@ -544,7 +562,7 @@ def _cmd_install_daemons(args: argparse.Namespace) -> int:
             **platform_kwargs,
         )
     except (RuntimeError, ValueError) as exc:
-        print(str(exc), file=sys.stderr)
+        _print_error("cli.error.install_daemons", exc)
         return 1
     print_json(payload)
     if not args.write_only:
@@ -575,205 +593,203 @@ def _add_passthrough_parser(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="telecom-agent", description="Deployable CLI for Telecom Agent.")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser = _LocalizedArgumentParser(prog="telecom-agent", description=t("cli.help.description"))
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}",
+                        help=t("cli.parser.version"))
     parser.add_argument(
         "--lang",
-        choices=["en", "fr", "zh"],
+        choices=i18n.SUPPORTED_LANGUAGES,
         default=None,
-        help="UI language (en/fr/zh); overrides config.json `language`",
+        help=t("cli.help.language"),
     )
     subparsers = parser.add_subparsers(dest="command")
 
     register_setup_parser(subparsers, _parse_hhmm)
 
-    _add_passthrough_parser(subparsers, "chat", "start interactive chat mode", _cmd_chat)
-    login_p = subparsers.add_parser("login", help="authenticate to enabled schools (Playwright SSO)")
-    login_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
-    login_p.add_argument("--show", action="store_true", help="run the browser headful (debug)")
+    _add_passthrough_parser(subparsers, "chat", t("cli.help.chat"), _cmd_chat)
+    login_p = subparsers.add_parser("login", help=t("cli.help.login"))
+    login_p.add_argument("--school", default=None, help=t("cli.help.school"))
+    login_p.add_argument("--show", action="store_true", help=t("cli.help.show"))
     login_p.set_defaults(func=_cmd_login)
-    ddl_p = subparsers.add_parser("ddl", help="aggregate Moodle assignment deadlines across enabled schools")
-    ddl_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
+    ddl_p = subparsers.add_parser("ddl", help=t("cli.help.ddl"))
+    ddl_p.add_argument("--school", default=None, help=t("cli.help.school"))
     ddl_p.add_argument(
         "--all",
         action="store_true",
-        help=(
-            "include all past assignments "
-            "(default: upcoming assignments and assignments overdue within the last 15 days)"
-        ),
+        help=t("cli.help.ddl_all"),
     )
     ddl_p.set_defaults(func=_cmd_ddl)
-    sched_p = subparsers.add_parser("schedule", help="aggregate the SynapseS class schedule across enabled schools")
-    sched_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
+    sched_p = subparsers.add_parser("schedule", help=t("cli.help.schedule"))
+    sched_p.add_argument("--school", default=None, help=t("cli.help.school"))
     sched_p.add_argument("--from", dest="from_date", type=_parse_ymd, default=None,
-                         metavar="YYYY-MM-DD", help="window start date (default: this Monday)")
+                         metavar="YYYY-MM-DD", help=t("cli.help.from_date"))
     sched_p.add_argument("--to", dest="to_date", type=_parse_ymd, default=None,
-                         metavar="YYYY-MM-DD", help="window end date (default: this Sunday)")
+                         metavar="YYYY-MM-DD", help=t("cli.help.to_date"))
     sched_p.set_defaults(func=_cmd_schedule)
-    grades_p = subparsers.add_parser("grades", help="aggregate SynapseS grades across enabled schools")
-    grades_p.add_argument("--school", default=None, help="only this school id (default: all enabled)")
+    grades_p = subparsers.add_parser("grades", help=t("cli.help.grades"))
+    grades_p.add_argument("--school", default=None, help=t("cli.help.school"))
     grades_p.set_defaults(func=_cmd_grades)
-    daily_rpt = subparsers.add_parser("daily-report", help="generate or send the daily report")
+    daily_rpt = subparsers.add_parser("daily-report", help=t("cli.help.daily_report"))
     daily_rpt.add_argument("--type", choices=["morning", "noon", "evening"],
-                           default="evening", help="report type")
-    daily_rpt.add_argument("--test", action="store_true", help="print only, do not send")
+                           default="evening", help=t("cli.help.report_type"))
+    daily_rpt.add_argument("--test", action="store_true", help=t("cli.help.test"))
     daily_rpt.add_argument("script_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     daily_rpt.set_defaults(func=_cmd_daily_report)
-    _add_passthrough_parser(subparsers, "telegram-bot", "start the Telegram bot", _cmd_telegram_bot)
-    _add_passthrough_parser(subparsers, "remind-check", "run the reminder daemon once", _cmd_remind_check)
-    _add_passthrough_parser(subparsers, "care-check", "run the proactive care daemon once", _cmd_care_check)
-    _add_passthrough_parser(subparsers, "email-watcher", "watch the mailbox and push new mail over Telegram", _cmd_email_watcher)
-    _add_passthrough_parser(subparsers, "mcp", "start the MCP server", _cmd_mcp)
-    _add_passthrough_parser(subparsers, "wechat-bot", "start the WeChat ilink bot (long-polling)", _cmd_wechat_bot)
+    _add_passthrough_parser(subparsers, "telegram-bot", t("cli.help.telegram_bot"), _cmd_telegram_bot)
+    _add_passthrough_parser(subparsers, "remind-check", t("cli.help.remind_check"), _cmd_remind_check)
+    _add_passthrough_parser(subparsers, "care-check", t("cli.help.care_check"), _cmd_care_check)
+    _add_passthrough_parser(subparsers, "email-watcher", t("cli.help.email_watcher"), _cmd_email_watcher)
+    _add_passthrough_parser(subparsers, "mcp", t("cli.help.mcp"), _cmd_mcp)
+    _add_passthrough_parser(subparsers, "wechat-bot", t("cli.help.wechat_bot"), _cmd_wechat_bot)
 
     install_parse_backends_parser = subparsers.add_parser(
         "install-parse-backends",
-        help="install pinned OCR/ASR parser backends",
+        help=t("cli.help.install_parse_backends"),
     )
     install_parse_backends_parser.add_argument(
         "--backend",
         choices=["all", "paddleocr", "pdf_ocr", "whisper"],
         default="all",
-        help="backend group to install (default: all)",
+        help=t("cli.help.parser_backend"),
     )
     install_parse_backends_parser.add_argument(
         "--upgrade",
         action="store_true",
-        help="pass --upgrade to pip install",
+        help=t("cli.help.upgrade"),
     )
     install_parse_backends_parser.set_defaults(func=_cmd_install_parse_backends)
 
     add_mcp_parser = subparsers.add_parser(
         "add-mcp-server",
-        help="register a custom external MCP server",
+        help=t("cli.help.add_mcp_server"),
     )
-    add_mcp_parser.add_argument("server_id", help="short MCP server id")
+    add_mcp_parser.add_argument("server_id", help=t("cli.help.server_id"))
     add_mcp_parser.add_argument("--transport", default="stdio", choices=["stdio", "sse", "streamable_http", "http"])
-    add_mcp_parser.add_argument("--command", default="", help="command for stdio transport")
-    add_mcp_parser.add_argument("--arg", action="append", default=[], help="stdio command argument; repeat for multiple args")
-    add_mcp_parser.add_argument("--url", default="", help="MCP endpoint URL for sse/http transports")
-    add_mcp_parser.add_argument("--cwd", default="", help="working directory for stdio transport")
-    add_mcp_parser.add_argument("--env", action="append", default=[], help="environment variable KEY=VALUE; repeatable")
-    add_mcp_parser.add_argument("--header", action="append", default=[], help="HTTP header KEY=VALUE; repeatable")
-    add_mcp_parser.add_argument("--call-timeout", type=int, default=120, help="tool call timeout in seconds")
-    add_mcp_parser.add_argument("--disabled", action="store_true", help="write config but do not enable")
+    add_mcp_parser.add_argument("--command", default="", help=t("cli.help.mcp_command"))
+    add_mcp_parser.add_argument("--arg", action="append", default=[], help=t("cli.help.mcp_arg"))
+    add_mcp_parser.add_argument("--url", default="", help=t("cli.help.mcp_url"))
+    add_mcp_parser.add_argument("--cwd", default="", help=t("cli.help.mcp_cwd"))
+    add_mcp_parser.add_argument("--env", action="append", default=[], help=t("cli.help.mcp_env"))
+    add_mcp_parser.add_argument("--header", action="append", default=[], help=t("cli.help.mcp_header"))
+    add_mcp_parser.add_argument("--call-timeout", type=int, default=120, help=t("cli.help.call_timeout"))
+    add_mcp_parser.add_argument("--disabled", action="store_true", help=t("cli.help.mcp_disabled"))
     add_mcp_parser.set_defaults(func=_cmd_add_mcp_server)
 
     add_skill_parser = subparsers.add_parser(
         "add-skill",
-        help="create or enable a custom prompt-only skill",
+        help=t("cli.help.add_skill"),
     )
-    add_skill_parser.add_argument("name", help="skill name / directory id")
-    add_skill_parser.add_argument("--content", default="", help="SKILL.md content")
-    add_skill_parser.add_argument("--content-file", default="", help="read SKILL.md content from this file")
-    add_skill_parser.add_argument("--source-file", default="", help="copy skill content from an existing local SKILL.md file")
-    add_skill_parser.add_argument("--disabled", action="store_true", help="write the skill but do not enable it")
+    add_skill_parser.add_argument("name", help=t("cli.help.skill_name"))
+    add_skill_parser.add_argument("--content", default="", help=t("cli.help.skill_content"))
+    add_skill_parser.add_argument("--content-file", default="", help=t("cli.help.skill_content_file"))
+    add_skill_parser.add_argument("--source-file", default="", help=t("cli.help.skill_source_file"))
+    add_skill_parser.add_argument("--disabled", action="store_true", help=t("cli.help.skill_disabled"))
     add_skill_parser.set_defaults(func=_cmd_add_skill)
 
     list_skills_parser = subparsers.add_parser(
         "list-skills",
-        help="list prompt-only skills and enabled state",
+        help=t("cli.help.list_skills"),
     )
-    list_skills_parser.add_argument("--include-content", action="store_true", help="include full SKILL.md content")
+    list_skills_parser.add_argument("--include-content", action="store_true", help=t("cli.help.include_content"))
     list_skills_parser.set_defaults(func=_cmd_list_skills)
 
     manage_skill_parser = subparsers.add_parser(
         "manage-skill",
-        help="enable, disable, or delete a prompt-only skill",
+        help=t("cli.help.manage_skill"),
     )
     manage_skill_parser.add_argument("action", choices=["enable", "disable", "delete"])
-    manage_skill_parser.add_argument("name", help="skill name / directory id")
+    manage_skill_parser.add_argument("name", help=t("cli.help.skill_name"))
     manage_skill_parser.set_defaults(func=_cmd_manage_skill)
 
-    web_parser = subparsers.add_parser("web", help="open the local web configuration UI in your browser")
+    web_parser = subparsers.add_parser("web", help=t("cli.help.web"))
     web_parser.add_argument(
         "--port",
         type=int,
         default=7860,
-        help="port to listen on (default: 7860)",
+        help=t("cli.help.port"),
     )
     web_parser.add_argument(
         "--no-browser",
         action="store_true",
-        help="start the server without opening the browser automatically",
+        help=t("cli.help.no_browser"),
     )
     web_parser.set_defaults(func=_cmd_web)
 
     _platform_name = current_platform_name()
     install_daemons_parser = subparsers.add_parser(
         "install-daemons",
-        help=f"install background services for the current platform ({_platform_name})",
+        help=t("cli.help.install_daemons", platform=_platform_name),
     )
     install_daemons_parser.add_argument(
         "--output-dir",
         default=None,
-        help="(macOS/Linux) directory where service files will be written (default: platform standard path)",
+        help=t("cli.help.output_dir"),
     )
     install_daemons_parser.add_argument(
         "--write-only",
         action="store_true",
-        help="only write service files; do not load/register them",
+        help=t("cli.help.write_only"),
     )
     install_daemons_parser.add_argument(
         "--python-executable",
         default=sys.executable,
-        help="python executable that background services should use",
+        help=t("cli.help.python_executable"),
     )
     install_daemons_parser.add_argument(
         "--services",
         nargs="+",
         choices=available_service_names(),
-        help="subset of services to install",
+        help=t("cli.help.services"),
     )
     install_daemons_parser.add_argument(
         "--daily-report-time",
         type=_parse_hhmm,
         default=(22, 0),
-        help="daily report schedule in HH:MM, default 22:00",
+        help=t("cli.help.daily_report_time"),
     )
     install_daemons_parser.add_argument(
         "--remind-interval",
         type=int,
         default=60,
-        help="reminder daemon interval in seconds, default 60",
+        help=t("cli.help.remind_interval"),
     )
     install_daemons_parser.add_argument(
         "--telegram-throttle",
         type=int,
         default=10,
-        help="(macOS) launchd throttle interval for telegram bot restarts, default 10",
+        help=t("cli.help.telegram_throttle"),
     )
     install_daemons_parser.add_argument(
         "--backend",
         choices=["taskschd", "psmux"],
         default="taskschd",
-        help="(Windows) 后端选择：taskschd（任务计划程序，默认）或 psmux（分离会话）",
+        help=t("cli.help.daemon_backend"),
     )
     install_daemons_parser.set_defaults(func=_cmd_install_daemons)
 
-    doctor = subparsers.add_parser("doctor", help="print runtime paths and setup status")
+    doctor = subparsers.add_parser("doctor", help=t("cli.help.doctor"))
     doctor.add_argument("--check", action="store_true",
-                        help="actively probe each school's Moodle/SynapseS session (needs network)")
+                        help=t("cli.help.check"))
     doctor.set_defaults(func=_cmd_doctor)
 
     update_parser = subparsers.add_parser(
         "update",
-        help="从远端仓库拉取最新代码并重装",
+        help=t("cli.help.update"),
     )
     update_parser.add_argument(
         "--skip-git",
         action="store_true",
-        help="跳过 git pull，仅重装依赖",
+        help=t("cli.help.skip_git"),
     )
     update_parser.add_argument(
         "--upgrade-deps",
         action="store_true",
-        help="同时升级所有 Python 依赖至最新版",
+        help=t("cli.help.upgrade_deps"),
     )
     update_parser.add_argument(
         "--update-playwright",
         action="store_true",
-        help="同时更新 Playwright Chromium 浏览器",
+        help=t("cli.help.update_playwright"),
     )
     update_parser.set_defaults(func=_cmd_update)
 
@@ -799,19 +815,31 @@ def _force_utf8_stdio() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _force_utf8_stdio()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    i18n.configure_language()
+    # Stop at the subcommand so a delegated script's --lang stays untouched.
+    # Tolerate incomplete options here; the full parser owns validation/help.
+    language_parser = _LocalizedArgumentParser(prog="telecom-agent", add_help=False)
+    language_parser.add_argument("--lang", action="append", nargs="?")
+    language_parser.add_argument("script_args", nargs=argparse.REMAINDER)
+    language_args, _ = language_parser.parse_known_args(argv)
+    overrides = [lang for lang in language_args.lang or [] if lang in i18n.SUPPORTED_LANGUAGES]
+    i18n.configure_language(overrides[-1] if overrides else None)
     parser = build_parser()
     args, unknown = parser.parse_known_args(argv)
-    from telecom_agent import i18n
-    from telecom_agent.config import cfg
-    i18n.set_language(args.lang or cfg.language)
-    if not getattr(args, "command", None):
-        return _cmd_chat(argparse.Namespace(script_args=[]))
     if unknown:
         if hasattr(args, "script_args"):
             args.script_args = list(getattr(args, "script_args", [])) + unknown
         else:
             parser.parse_args(argv)
-    return args.func(args)
+    try:
+        cfg.reload_if_changed()
+        if not getattr(args, "command", None):
+            return _cmd_chat(argparse.Namespace(script_args=[]))
+        return args.func(args)
+    except Exception as exc:
+        _print_error("cli.error.command_failed", exc)
+        return 1
 
 
 if __name__ == "__main__":
