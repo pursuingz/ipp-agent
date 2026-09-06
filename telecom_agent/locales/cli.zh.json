@@ -15,7 +15,7 @@
   "cli.validation.key_value": "须为 KEY=VALUE 格式，收到：{value}",
   "cli.validation.empty_key": "键名不能为空：{value}",
   "cli.schools.unknown": "没有启用 ID 为 '{school}' 的学校。请检查 config.json 中的 'schools'。",
-  "cli.schools.empty": "尚未配置已启用的学校。请在 config.json 的 'schools' 中添加。",
+  "cli.schools.empty": "尚未配置已启用的学校。请运行 telecom-agent setup --school 配置学校。",
   "cli.login.start": "[*] 正在登录 {school}...",
   "cli.login.success": "    成功 - ws_token={state}，cookie 域名：{domains}",
   "cli.login.token_set": "已设置",

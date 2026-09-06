@@ -43,3 +43,19 @@ sessions/
 .test_runtime_*/
 .test_runtime_manual/
 .test_runtime_other/
+
+# Published Markdown allowlist; other notes remain local-only.
+*.md
+!/README.md
+!/README_FR.md
+!/README_CN.md
+!/AGENTS.md
+!/docs/GUIDE.en.md
+!/docs/GUIDE.fr.md
+!/docs/GUIDE.zh-CN.md
+!/docs/reload-after-code-changes.md
+!/telecom_agent/sjtu_templates/**/*.md
+
+# Internal planning attachments and local API screenshots.
+/docs/superpowers/
+/deepseekapi.png

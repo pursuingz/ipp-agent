@@ -15,7 +15,7 @@
   "cli.validation.key_value": "Format KEY=VALUE attendu, valeur reçue : {value}",
   "cli.validation.empty_key": "Clé vide dans : {value}",
   "cli.schools.unknown": "Aucune école activée avec l'identifiant '{school}'. Vérifiez 'schools' dans config.json.",
-  "cli.schools.empty": "Aucune école activée n'est configurée. Ajoutez-en dans 'schools' de config.json.",
+  "cli.schools.empty": "Aucune école activée n'est configurée. Lancez telecom-agent setup --school pour configurer une école.",
   "cli.login.start": "[*] Connexion à {school}...",
   "cli.login.success": "    succès - ws_token={state}, domaines des cookies : {domains}",
   "cli.login.token_set": "défini",

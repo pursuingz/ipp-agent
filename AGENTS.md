@@ -28,7 +28,8 @@ a local web config UI, and an MCP server for AI-agent integration.
 > and the `news`/`shuiyuan` watchers. `telecom_agent/sjtu_templates/` is a
 > vendored LaTeX thesis template kept verbatim — do not refactor it.
 >
-> Design specs and phase plans/records live under `docs/superpowers/`.
+> Local-only design specs and phase plans/records live under `docs/superpowers/`
+> when present; published documentation must not require those files.
 
 ## Setup & development
 
@@ -182,8 +183,9 @@ never leaves a half-written file that could trigger "re-send all reminders" bugs
 
 **Runtime layout**: Data lives in a platform-specific user data directory
 (`~/.local/share/telecom-agent` on Linux, `~/Library/Application Support/telecom-agent`
-on macOS, `%APPDATA%/telecom-agent` on Windows), overridable via
-`TELECOM_AGENT_HOME`. On first run, `ensure_runtime_layout()` migrates legacy
+on macOS, normally `%LOCALAPPDATA%/telecom-agent/telecom-agent` on Windows),
+overridable via `TELECOM_AGENT_HOME`; `doctor` shows the authoritative path.
+On first run, `ensure_runtime_layout()` migrates legacy
 files from the project root (and from a legacy SJTU data dir when present).
 
 **Campus layer** (`campus/`): The multi-school abstraction. `login` drives a
@@ -191,6 +193,23 @@ Playwright SSO flow (cerbère/WAYF) and persists a reusable session; `ddl` /
 `schedule` / `grades` then hit Moodle Web Services and SynapseS with that
 session and aggregate across every enabled school. Add a school by extending
 `schools.py` and supplying `SCHOOL_<ID>_USERNAME` / `_PASSWORD`.
+
+**Campus onboarding**: Packaged default schools and account persistence belong
+in `campus/accounts.py`; interactive school/mailbox editing belongs in
+`campus/setup_flow.py`. Setup seeds defaults only when `schools` is absent.
+Validate existing config syntax and school credential-key uniqueness before
+language or account writes; a structured preflight parser must reject invalid
+input instead of allowing ConfigStore's read fallback to overwrite it.
+Preserve explicit empty/disabled/custom registries. Additional school credentials
+must not overwrite the primary mailbox: Telecom Paris keeps `EMAIL_USERNAME` /
+`EMAIL_PASSWORD`; other schools use `SCHOOL_<ID>_EMAIL_USERNAME` /
+`SCHOOL_<ID>_EMAIL_PASSWORD`. Their mailboxes are configuration-only until a
+runtime adapter is implemented. Readiness must distinguish saved settings from
+verified login; never activate an unsupported integration. Add EN/FR/ZH strings
+together in `locales/onboarding.<language>.json` and regression tests in `tests/`.
+Saving an unsupported school marks its registry entry `configuration_only: true`.
+Keep its stored `enabled` preference, but `parse_school` must exclude such entries
+from runtime login and academic queries until an adapter explicitly clears the flag.
 
 **Agent tool system** (`agent/tools.py`): Each tool is a `tool_xxx` function
 plus a `TOOLS` list entry. `agent/__init__.py` sets `run_tool =
@@ -224,11 +243,23 @@ New code should go into `telecom_agent/`, not these root or script files.
 
 ## Docs map
 
-- `docs/GUIDE.zh-CN.md` — end-user guide (Chinese)
+Published Markdown uses an explicit allowlist in `.gitignore`:
+- `README.md`, `README_FR.md`, `README_CN.md` - English, French and Chinese entrypoints
+- `docs/GUIDE.en.md`, `docs/GUIDE.fr.md`, `docs/GUIDE.zh-CN.md` - equivalent complete user guides
+- `AGENTS.md` - shared development rules
 - `docs/reload-after-code-changes.md` — dev note: reloading running daemons after edits
-- `docs/plan_to_do.md` — running scratch backlog (not authoritative)
-- `docs/superpowers/specs/` — fork design spec
-- `docs/superpowers/plans/` — per-phase implementation plans and close-out records
+- Markdown shipped inside `telecom_agent/sjtu_templates/` - vendored documents, kept verbatim
+
+Keep language switch links and corresponding README-to-guide links current.
+Update equivalent commands, limits and security notes in all three user guides.
+New Markdown outside this allowlist is local-only until the rules are explicitly updated.
+Do not force-add ignored Markdown.
+
+Local-only documents include `docs/ACCEPTANCE-WINDOWS.zh-CN.md`, `docs/plan_to_do.md`,
+`docs/superpowers/`, `PROJECT_SYNC.md`, and superseded `README_EN.md` / `CLAUDE.md`.
+Keep their local files when removing Git tracking; do not rewrite Git history.
+Public docs must not link to local-only files. Never delete local verification
+notes or planning records without the user's approval.
 
 ## Fork status
 

@@ -31,7 +31,7 @@ ENV_PATH = DATA_DIR / ".env"
 # 加载 .env 以便自定义路径（如 SJTU_HOMEWORK_DIR）覆盖默认值
 try:
     from dotenv import load_dotenv
-    load_dotenv(ENV_PATH, override=False)
+    load_dotenv(ENV_PATH, override=False, interpolate=False)
 except ImportError:
     pass
 

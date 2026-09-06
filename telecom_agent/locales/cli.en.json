@@ -15,7 +15,7 @@
   "cli.validation.key_value": "Expected KEY=VALUE, got: {value}",
   "cli.validation.empty_key": "Empty key in: {value}",
   "cli.schools.unknown": "No enabled school with id '{school}'. Check config.json 'schools'.",
-  "cli.schools.empty": "No enabled schools configured. Add them under 'schools' in config.json.",
+  "cli.schools.empty": "No enabled schools configured. Run telecom-agent setup --school to configure a school.",
   "cli.login.start": "[*] Logging in to {school} ...",
   "cli.login.success": "    ok - ws_token={state}, cookie domains: {domains}",
   "cli.login.token_set": "set",

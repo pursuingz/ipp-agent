@@ -18,7 +18,7 @@ from telecom_agent.agent.prompts import build_date_context, refresh_system_promp
 from telecom_agent.agent.runner import _make_client, _run_one_turn, _is_anthropic_model, Spinner
 from telecom_agent.agent.tools import TOOLS, run_tool, _fetch_ddls_parallel, _ddl_cache_get, tool_check_setup, _load_reminders
 
-load_dotenv(ENV_PATH)
+load_dotenv(ENV_PATH, interpolate=False)
 
 
 def _prefetch_ddls_background() -> None:

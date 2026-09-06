@@ -212,9 +212,10 @@ def test_school_configuration_errors_are_localized(command, school, monkeypatch,
     assert getattr(cli, f"_cmd_{command}")(argparse.Namespace(school=school)) == 1
     out = capsys.readouterr().out
     assert "Aucune école" in out
-    assert "config.json" in out and "schools" in out
     if school:
         assert school in out
+    else:
+        assert "telecom-agent setup --school" in out
 
 
 @pytest.mark.parametrize("token,state", [("do-not-print-this-token", "défini"), ("", "VIDE")])

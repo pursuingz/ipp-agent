@@ -23,7 +23,7 @@ def parse_school(school_id: str, raw: dict) -> School:
     synapses = raw.get("synapses") or {}
     return School(
         id=school_id,
-        enabled=bool(raw.get("enabled", False)),
+        enabled=bool(raw.get("enabled", False)) and not bool(raw.get("configuration_only", False)),
         priority=int(raw.get("priority", 999)),
         sso=str(raw.get("sso", "")),
         moodle_base_url=(moodle.get("base_url") or None),

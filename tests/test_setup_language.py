@@ -56,6 +56,7 @@ def setup_env(monkeypatch, tmp_path):
         return {"success": True, "saved": ["SCHOOL_TELECOM_PARIS_USERNAME", "SCHOOL_TELECOM_PARIS_PASSWORD"]}
 
     monkeypatch.setitem(sys.modules, "agent", SimpleNamespace(load_agent_config=load_agent_config, tool_save_credentials=save_credentials))
+    monkeypatch.setattr(wizard, "_apply_credential_updates", lambda updates: save_credentials(**updates) if any(updates.values()) else None)
 
     def doctor():
         current = load_agent_config()
@@ -91,7 +92,7 @@ def test_complete_conversation_in_selected_language(setup_env, monkeypatch, caps
         return lang
 
     monkeypatch.setattr(i18n, "ensure_language_selected", select, raising=False)
-    replies(monkeypatch, ["sk-test-key-1234567890", "", "", "student-26", skip, skip])
+    replies(monkeypatch, ["sk-test-key-1234567890", "", "", "student-26", skip, skip, skip])
     secrets = iter(["test-password", "test-password"])
     monkeypatch.setattr(wizard, "_read_secret", lambda prompt: next(secrets))
     assert wizard.run_setup_wizard(setup_env.args) == 0
@@ -209,7 +210,7 @@ def test_setup_catalogs_have_equivalent_keys_and_placeholders():
 def test_real_language_selection_precedes_output_and_preserves_settings(setup_env, monkeypatch, capsys, lang, choice, skip, greeting):
     paths.atomic_write_json(paths.CONFIG_PATH, {"language": "en", "schools": {"test": {"enabled": True}}, "telegram_enabled": False})
     i18n.configure_language()
-    replies(monkeypatch, [choice, skip, skip])
+    replies(monkeypatch, [choice, skip, skip, skip])
     assert wizard.run_setup_wizard(setup_env.args) == 0
     output = capsys.readouterr().out
     assert output.startswith("Welcome to Telecom Agent!\nPlease choose your preferred language:")
@@ -242,7 +243,7 @@ def test_language_save_failure_is_reported_once_without_secret_processing(setup_
 def test_process_override_is_not_persisted_by_setup(setup_env, monkeypatch, capsys):
     paths.atomic_write_json(paths.CONFIG_PATH, {"language": "fr", "language_selected": True})
     i18n.configure_language("zh")
-    replies(monkeypatch, ["跳过", "跳过"])
+    replies(monkeypatch, ["跳过", "跳过", "跳过"])
     assert wizard.run_setup_wizard(setup_env.args) == 0
     output = capsys.readouterr().out
     assert "现在开始配置" in output

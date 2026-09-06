@@ -243,31 +243,63 @@ def _collect_credential_updates(args: argparse.Namespace, status: dict) -> dict[
 
 
 def _apply_credential_updates(updates: dict[str, str]) -> dict[str, object] | None:
-    import agent
-
     if not any(updates.values()):
         return None
-    return agent.tool_save_credentials(school_id="telecom-paris", **updates)
+    from telecom_agent.campus.accounts import save_account
+
+    save_account("telecom-paris", **updates)
+    labels = {
+        "school_username": "tools.credentials.school_username",
+        "school_password": "tools.credentials.school_password",
+        "email_username": "tools.credentials.email_username",
+        "email_password": "tools.credentials.email_password",
+    }
+    return {"success": True, "saved": [t(labels[key]) for key, value in updates.items() if value]}
 
 
 def _maybe_create_skeleton_config() -> None:
-    if not CONFIG_PATH.exists():
-        atomic_write_json(CONFIG_PATH, {})
+    from telecom_agent.campus.accounts import ensure_default_schools
+
+    ensure_default_schools()
 
 
-def _print_setup_status(status: dict) -> None:
-    agent_status = status.get("agent", _agent_config_status())
+def _print_setup_status(status: dict, chromium_status: dict | None = None) -> None:
+    from telecom_agent.campus.accounts import campus_readiness, school_choices
+
+    agent_status = status.get("agent") or _agent_config_status()
     agent_detail = agent_status.get("model") or str(AGENT_CONFIG_PATH)
     if agent_status.get("configured") and agent_status.get("base_url"):
         agent_detail = f"{agent_status['model']} @ {agent_status['base_url']}"
     _print_check(t("setup.llm.config"), bool(agent_status.get("configured")), str(agent_detail))
     _print_check("config.json", status["config_file_exists"], str(CONFIG_PATH))
+    for row in campus_readiness()["schools"]:
+        ready = row["supported"] and row["services_configured"] and row["credentials_configured"]
+        _print_check(t("onboarding.ready.school", school=row["id"]), ready,
+                     t("onboarding.ready.local" if ready else "onboarding.ready.incomplete"))
+    if chromium_status is not None:
+        _print_check(t("setup.playwright.browser"), bool(chromium_status["ok"]), str(chromium_status["detail"]))
+    for row in school_choices():
+        if row["id"] == "telecom-paris" or row["email_configured"] or row["account_configured"]:
+            if not row["supported"] and (row["email_configured"] or row["account_configured"]):
+                print(t("onboarding.saved_pending", name=row["name"]))
+            detail = t("onboarding.ready.email_saved" if row["email_configured"] else "onboarding.ready.email_missing")
+            _print_check(t("onboarding.ready.email", school=row["name"]), row["email_configured"], detail)
 
 
-def _build_recommendations(status: dict) -> list[str]:
+def _build_recommendations(status: dict, chromium_status: dict | None = None) -> list[str]:
+    from telecom_agent.campus.accounts import campus_readiness
+
     recommendations: list[str] = []
     if not status["agent"]["configured"]:
         recommendations.append(t("setup.recommendation.llm", path=AGENT_CONFIG_PATH))
+    campus = campus_readiness()
+    if not campus["schools"]:
+        recommendations.append(t("onboarding.ready.no_school"))
+    for row in campus["schools"]:
+        if not (row["supported"] and row["services_configured"] and row["credentials_configured"]):
+            recommendations.append(t("onboarding.ready.school_missing", school=row["id"]))
+    if chromium_status is not None and not chromium_status["ok"]:
+        recommendations.append(t("onboarding.ready.browser"))
     return recommendations
 
 
@@ -418,8 +450,8 @@ def _run_automatic_setup(args: argparse.Namespace) -> int:
 
     _print_header(t("setup.status.title"))
     status = _doctor_status()
-    _print_setup_status(status)
-    recommendations = _build_recommendations(status)
+    _print_setup_status(status, chromium_status)
+    recommendations = _build_recommendations(status, chromium_status)
     if recommendations:
         print("\n" + t("setup.next"))
         for item in recommendations:
@@ -438,6 +470,9 @@ def _run_automatic_setup(args: argparse.Namespace) -> int:
     else:
         print(t("setup.finish.not_ready", path=AGENT_CONFIG_PATH))
     print(t("setup.finish.rerun"))
+    from telecom_agent.campus.setup_flow import later_configuration
+
+    later_configuration()
     return 0
 
 
@@ -466,6 +501,7 @@ class SetupConversation:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         self.skipped_steps: set[str] = set()
+        self.additional_schools_done = bool(getattr(args, "skip_credential_prompts", False))
         self.exit_code = 1
 
     def say(self, message: str) -> None:
@@ -486,8 +522,9 @@ class SetupConversation:
 
     def show_status(self, status: dict) -> None:
         self.say(t("setup.status.intro"))
-        _print_setup_status(status)
-        recommendations = _build_recommendations(status)
+        chromium_status = _check_playwright_chromium()
+        _print_setup_status(status, chromium_status)
+        recommendations = _build_recommendations(status, chromium_status)
         if recommendations:
             print_bullets(recommendations, title=t("setup.next"))
         else:
@@ -550,9 +587,17 @@ class SetupConversation:
                 and "telecom_account" not in self.skipped_steps
                 and not getattr(self.args, "skip_credential_prompts", False)):
             return "telecom_account"
+        if not self.additional_schools_done:
+            return "other_schools"
         if not chromium_status["ok"] and not self.args.skip_playwright_install and "playwright" not in self.skipped_steps:
             return "playwright"
         return None
+
+    def handle_other_schools(self, status: dict) -> bool:
+        from telecom_agent.campus.setup_flow import SchoolSetupFlow
+
+        self.additional_schools_done = True
+        return SchoolSetupFlow(self).offer_additional()
 
     def handle_agent(self, status: dict) -> bool:
         _DEFAULT_BASE = "https://api.deepseek.com"
@@ -670,17 +715,24 @@ class SetupConversation:
     def _read_password_confirmed(self, label: str) -> str:
         """读两遍密码，不一致就重读。第一遍直接回车返回空（由调用方决定含义）。"""
         while True:
-            first = _read_secret(f"{label}: ").strip()
+            first = _read_secret(f"{label}: ")
             if not first:
                 return ""
             self.say(t("setup.password.confirm", label=label))
-            again = _read_secret(t("setup.password.repeat", label=label)).strip()
+            again = _read_secret(t("setup.password.repeat", label=label))
             if first == again:
                 return first
             self.say(t("setup.password.mismatch"))
 
     def handle_telecom_account(self, status: dict) -> bool:
-        import agent
+        from telecom_agent.campus.accounts import account_settings
+        from telecom_agent.campus.setup_flow import SchoolSetupFlow
+
+        if any(account_settings("telecom-paris").values()):
+            completed = SchoolSetupFlow(self).edit("telecom-paris")
+            if not self._telecom_creds_complete():
+                self.skipped_steps.add("telecom_account")
+            return completed
         self.say(t("setup.account.intro"))
         self.say(t("setup.account.ask_username"))
         while True:
@@ -725,13 +777,15 @@ class SetupConversation:
             self.say(t("setup.email.ask_password"))
             email_password = self._read_password_confirmed(t("setup.password.email"))
 
-        result = agent.tool_save_credentials(
-            school_id="telecom-paris",
-            school_username=school_username,
-            school_password=school_password,
-            email_username=email_username,
-            email_password=email_password,
-        )
+        if email_username and not email_password:
+            email_username = ""
+            self.say(t("onboarding.email_not_saved"))
+        result = _apply_credential_updates({
+            "school_username": school_username,
+            "school_password": school_password,
+            "email_username": email_username,
+            "email_password": email_password,
+        })
         saved = ", ".join(result.get("saved", [])) if result else ""
         self.say(t("setup.credentials.saved", fields=saved or t("setup.account.label")))
 
@@ -837,14 +891,18 @@ class SetupConversation:
             self.say(t("setup.services.controls"))
 
     def finish(self) -> int:
+        from telecom_agent.campus.setup_flow import later_configuration
+
         _maybe_create_skeleton_config()
         status = _doctor_status()
+        chromium_status = _check_playwright_chromium()
         self.say(t("setup.finish.summary"))
-        _print_setup_status(status)
+        _print_setup_status(status, chromium_status)
+        later_configuration(self.say)
         if sys.platform == "darwin" and _launchd_state(self.args)["all_present"]:
             self.say(t("setup.services.ready"))
 
-        recommendations = _build_recommendations(status)
+        recommendations = _build_recommendations(status, chromium_status)
         if recommendations:
             print("\n" + t("setup.next"))
             for item in recommendations:
@@ -936,7 +994,22 @@ class SetupConversation:
 
 
 def run_setup_wizard(args: argparse.Namespace) -> int:
+    from telecom_agent.campus.accounts import school_choices, validate_account_config
+
     interactive = not args.assume_yes and sys.stdin.isatty()
+    targeted = getattr(args, "school", None) is not None or getattr(args, "email", False)
+    if targeted and (not interactive or args.skip_credential_prompts):
+        print(t("onboarding.interactive_required"))
+        return 2
+    try:
+        # Language selection persists config too, so validate before any prompt.
+        validate_account_config()
+        if targeted and args.school and args.school not in {row["id"] for row in school_choices()}:
+            print(t("onboarding.unknown_school", school=args.school))
+            return 2
+    except (OSError, ValueError):
+        print(t("onboarding.config_invalid"))
+        return 1
     try:
         i18n.ensure_language_selected(interactive=interactive)
     except (EOFError, KeyboardInterrupt):
@@ -946,13 +1019,21 @@ def run_setup_wizard(args: argparse.Namespace) -> int:
         # The shared selector has already printed its localized save error.
         return 1
     try:
+        if targeted:
+            from telecom_agent.campus.setup_flow import SchoolSetupFlow, later_configuration
+
+            conversation = SetupConversation(args)
+            ok = SchoolSetupFlow(conversation).edit(args.school, email_only=args.email)
+            later_configuration(conversation.say)
+            return 0 if ok else conversation.exit_code
+        _maybe_create_skeleton_config()
         if not interactive:
             return _run_automatic_setup(args)
         return SetupConversation(args).run()
     except (EOFError, KeyboardInterrupt):
         print(t("setup.cancelled"))
         return 0
-    except OSError:
+    except (OSError, ValueError):
         print(t("setup.save_failed"))
         return 1
 
@@ -963,6 +1044,8 @@ def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.Argume
         help=t("setup.cli.description"),
     )
     parser.add_argument("--yes", dest="assume_yes", action="store_true", help=t("setup.cli.yes"))
+    parser.add_argument("--school", nargs="?", const="", default=None, help=t("onboarding.cli.school"))
+    parser.add_argument("--email", action="store_true", help=t("onboarding.cli.email"))
     parser.add_argument(
         "--skip-playwright-install",
         action="store_true",

@@ -37,7 +37,7 @@ def _load_env() -> None:
     """加载 .env（幂等，重复调用无副作用）。"""
     try:
         from dotenv import load_dotenv
-        load_dotenv(_paths.ENV_PATH, override=False)  # 不覆盖已存在的环境变量
+        load_dotenv(_paths.ENV_PATH, override=False, interpolate=False)  # 凭据中的 ${...} 按原文读取
     except ImportError:
         pass
 

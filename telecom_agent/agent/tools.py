@@ -2006,13 +2006,13 @@ def _get_email_creds() -> tuple[str, str]:
     （SCHOOL_TELECOM_PARIS_USERNAME 自动补 @telecom-paris.fr / _PASSWORD）。
     """
     username = os.environ.get("EMAIL_USERNAME", "").strip()
-    password = os.environ.get("EMAIL_PASSWORD", "").strip()
+    password = os.environ.get("EMAIL_PASSWORD", "")
     if not username:
         username = os.environ.get("SCHOOL_TELECOM_PARIS_USERNAME", "").strip()
         if username and "@" not in username:
             username = username + "@telecom-paris.fr"
     if not password:
-        password = os.environ.get("SCHOOL_TELECOM_PARIS_PASSWORD", "").strip()
+        password = os.environ.get("SCHOOL_TELECOM_PARIS_PASSWORD", "")
     return username, password
 
 

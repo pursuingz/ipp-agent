@@ -23,6 +23,7 @@ def _clear_credential_env(monkeypatch):
 def _conv():
     c = SetupConversation.__new__(SetupConversation)
     c.skipped_steps = set()
+    c.additional_schools_done = True
     c.args = SimpleNamespace(skip_playwright_install=False)
     return c
 
@@ -94,6 +95,13 @@ def test_next_step_none_when_llm_school_credentials_and_chromium_ready(monkeypat
     _set_school_credentials(monkeypatch)
     c = _conv()
     assert c.next_step({"agent": {"configured": True}}, {"ok": True}) is None
+
+
+def test_additional_schools_offered_after_primary_account_before_browser(monkeypatch):
+    _set_school_credentials(monkeypatch)
+    c = _conv()
+    c.additional_schools_done = False
+    assert c.next_step({"agent": {"configured": True}}, {"ok": False}) == "other_schools"
 
 
 @pytest.mark.parametrize(

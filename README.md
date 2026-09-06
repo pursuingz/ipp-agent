@@ -1,137 +1,151 @@
 # Telecom Agent
 
-面向 **Télécom Paris / IP Paris** 的可部署校园助手：一个 LLM 驱动的命令行对话
-入口，聚合多校的作业 DDL、课表与成绩（Moodle Web Services + SynapseS），并提供
-每日报告、提醒与主动关怀守护进程、邮件监控、Telegram / WeChat 机器人、本地 Web
-配置界面，以及供 AI 智能体接入的 MCP 服务。
+English | [Français](README_FR.md) | [简体中文](README_CN.md)
 
-> 本项目由一个上海交大校园助手 fork 而来，就地改造为 Télécom / IP Paris 版本。
-> Python 包为 `telecom_agent/`，命令入口为 `telecom-agent`。
+A campus assistant for **Télécom Paris / IP Paris**, with an LLM-powered chat,
+Moodle assignment deadlines, SynapseS schedules and grades, reminders, email,
+Telegram and WeChat bots, and a local web configuration interface.
 
-## 安装
+**Télécom Paris is currently connected. Other schools' accounts and mailboxes
+can be saved independently, but their login, academic queries and multi-mailbox
+operations are not implemented.**
 
-macOS / Linux：
+This project is a fork of an SJTU campus assistant. The Python package is
+`telecom_agent` and the command is `telecom-agent`.
+
+Read the [complete user guide](docs/GUIDE.en.md) for configuration, commands,
+language settings, troubleshooting and current limitations.
+
+## Installation
+
+You need Git and **Python 3.10 or newer**. Download the project:
 
 ```bash
-git clone https://github.com/pursuingz/ipp-agent.git && cd ipp-agent && bash install/install.sh
+git clone https://github.com/pursuingz/ipp-agent.git
+cd ipp-agent
 ```
 
-Windows PowerShell：
+Windows PowerShell:
 
 ```powershell
-git clone https://github.com/pursuingz/ipp-agent.git; cd ipp-agent; powershell -ExecutionPolicy Bypass -File .\install\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install\install.ps1
 ```
 
-安装脚本会自动：创建 `.venv`、以可编辑模式安装依赖、安装 Playwright Chromium，
-随后进入 `telecom-agent setup` 配置向导。
-
-进阶选项（只装不进 setup / 跳过 Chromium）：
+macOS / Linux:
 
 ```bash
-bash install/install.sh --no-setup
-bash install/install.sh --skip-playwright
+bash install/install.sh
 ```
 
-手动安装：
+The installer creates a project-local `.venv`, installs the package and
+Playwright Chromium, then starts the setup wizard. See the user guide for
+manual installation. On macOS/Linux, `--no-setup` skips the wizard and
+`--skip-playwright` skips Chromium installation.
+
+## First Setup
+
+The first interactive setup asks in English whether you prefer **简体中文,
+English or Français**. Your choice is saved for the wizard, CLI, web interface,
+bots and notifications. School pages, original content and third-party logs
+keep their original language.
+
+Follow the prompts to configure:
+
+1. Your model provider, API key and model. An LLM API account is needed for chat.
+2. Your Télécom Paris campus login and password.
+3. Your optional school mailbox, whose address may differ from the campus login.
+4. Optional accounts and mailboxes for other schools, saved for future integration.
+
+Existing settings are retained. A new checkout on the same computer may reuse
+the same saved settings. Passwords are entered through hidden prompts.
+
+Then log in to the school:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -U pip && pip install -e .
-telecom-agent setup
+telecom-agent login --school telecom-paris --show
 ```
 
-## 配置
+The `--show` flag displays the browser. Saved configuration is not proof of a
+successful connection; use the actual login result to verify access.
 
-凭据放在运行时数据目录的 `.env` 中（`.env.example` 为最小模板）。核心项：
+## Everyday Use
 
 ```bash
-# 校园登录（模式：SCHOOL_<ID>_USERNAME / _PASSWORD）
-SCHOOL_TELECOM_PARIS_USERNAME=你的学号
-SCHOOL_TELECOM_PARIS_PASSWORD=你的密码
-
-# LLM（OpenAI 兼容接口，二选一）
-OPENAI_API_KEY=...
-OPENAI_BASE_URL=...
-OPENAI_MODEL=...
-# 或使用 DeepSeek：
-DEEPSEEK_API_KEY=...
+telecom-agent                    # Start a conversation
+telecom-agent ddl                # Assignment deadlines
+telecom-agent schedule           # This week's schedule
+telecom-agent grades             # Grades
+telecom-agent doctor             # Runtime paths and configuration status
+telecom-agent web                # Local configuration UI, localhost:7860
 ```
 
-`telecom-agent setup` 向导会引导你保存 LLM 配置与校园凭据。之后运行
-`telecom-agent login` 通过 Playwright 完成 SSO（cerbère/WAYF）登录，会话会被
-持久化供后续 `ddl` / `schedule` / `grades` 复用。
+Campus commands can be used without an LLM key; chat and bots require one.
+Run `telecom-agent --help` for all commands. Use `telecom-agent --lang fr ddl`
+to change the language for one invocation without changing your preference.
 
-## 常用命令
+## School and Email Settings
+
+You can configure individual accounts later without repeating model setup:
 
 ```bash
-telecom-agent                # 交互式对话（默认）
-telecom-agent doctor         # 打印运行时路径与配置状态（--check 主动探测会话）
-telecom-agent login          # 登录已启用的学校（Playwright SSO）
-telecom-agent ddl            # 聚合各校 Moodle 作业 DDL
-telecom-agent schedule       # 聚合 SynapseS 课表
-telecom-agent grades         # 聚合 SynapseS 成绩
-telecom-agent daily-report   # 生成/发送每日报告（--type morning|noon|evening）
-telecom-agent web            # 打开本地 Web 配置界面（localhost:7860）
-telecom-agent telegram-bot   # 启动 Telegram 机器人
-telecom-agent wechat-bot     # 启动 WeChat ilink 机器人
-telecom-agent email-watcher  # 监控邮箱并通过 Telegram 推送新邮件
-telecom-agent mcp            # 启动 MCP 服务
-telecom-agent install-daemons  # 为当前平台安装后台服务
-telecom-agent update         # 拉取最新代码并重装
+telecom-agent setup --school
+telecom-agent setup --email
+telecom-agent setup --school telecom-paris --email
+telecom-agent setup --school polytechnique
 ```
 
-完整命令以 `telecom-agent --help` 为准。加 `--lang en|fr|zh` 可覆盖界面语言。
+Without a school ID, a numbered school selector is shown. Existing values can
+be kept or edited. These commands do not install dependencies, test live
+connections or start a chat.
 
-## MCP 与技能扩展
+Other schools' information stays separate from the Télécom Paris account and
+mailbox. Saving it does not enable unsupported integrations.
 
-- `telecom-agent add-mcp-server <id> ...`：注册外部 MCP 服务（stdio / sse / http）
-- `telecom-agent add-skill <name> ...` / `list-skills` / `manage-skill`：管理
-  纯 prompt 技能
+## Optional Features and Safety
 
-对话智能体自身也作为 MCP 服务对外暴露校园查询工具（`get_ddls` /
-`get_schedule` / `get_grades`），可被其他 AI 智能体接入。
+- Telegram and WeChat bots share the assistant's tools; optional dependencies
+  and account setup are described in the guide.
+- Daily reports, reminders, proactive notifications and email monitoring can
+  run as background services with `telecom-agent install-daemons`.
+- `telecom-agent mcp` exposes campus tools to other AI agents. External MCP
+  servers and prompt-based skills can also be registered.
+- MATLAB figure generation is available when MATLAB is installed and
+  `MATLAB_PATH` is configured.
 
-## 后台服务
+Interactive CLI Python execution requires explicit confirmation and runs with
+your current account's permissions; it is not sandboxed. Web and bot entrypoints
+reject arbitrary Python execution. Email sending does not yet have the same
+host-enforced confirmation gate. Email monitoring can send subjects and body
+previews to Telegram. Review the guide's security and privacy notes before use.
+
+## Runtime Data
+
+Configuration and state are kept outside the checkout by default:
+
+- Linux: `~/.local/share/telecom-agent`
+- macOS: `~/Library/Application Support/telecom-agent`
+- Windows: usually `%LOCALAPPDATA%\telecom-agent\telecom-agent`
+
+`telecom-agent doctor` prints the actual paths. `TELECOM_AGENT_HOME` overrides
+the runtime directory. Legacy settings may be migrated on first run.
+
+Do not commit credentials, runtime state or screenshots containing secrets.
+Never replace your saved configuration with an example file to reset setup.
+
+## Development
+
+Shared project rules and architecture are in [AGENTS.md](AGENTS.md).
+See the [service reload note](docs/reload-after-code-changes.md) after editing
+code used by a running daemon.
 
 ```bash
-telecom-agent install-daemons                 # 安装该平台的常驻/定时服务
-telecom-agent install-daemons --services ...  # 只安装子集
-telecom-agent install-daemons --daily-report-time 22:00
+python -m pytest
 ```
 
-- **macOS / Linux**：生成并加载 launchd / systemd 服务。
-- **Windows**：默认用任务计划程序（Task Scheduler）；`--backend psmux` 可改用
-  分离会话管理常驻进程。
+On Windows, use the project virtual environment:
 
-## 邮箱通知
-
-配置 `EMAIL_USERNAME`（完整邮箱地址 `firstname.lastname@telecom-paris.fr`，注意
-**不同于** SSO 登录 id）与 `EMAIL_PASSWORD`（IMT 共享 Zimbra `z.imt.fr`，IMAP 993 /
-SMTP 587 STARTTLS）后，`telecom-agent email-watcher` 会监控收件箱并通过 Telegram
-推送新邮件。
-
-## MATLAB 图表（可选）
-
-若安装了 MATLAB 并设置 `MATLAB_PATH`，对话智能体可调用 MATLAB 生成图表。
-
-## 运行时数据
-
-配置与状态存放在平台标准用户数据目录：
-
-- Linux：`~/.local/share/telecom-agent`
-- macOS：`~/Library/Application Support/telecom-agent`
-- Windows：`%APPDATA%/telecom-agent`
-
-可用 `TELECOM_AGENT_HOME` 覆盖。首次运行会自动从项目根目录（及旧版数据目录）
-迁移遗留文件。
-
-## 开发
-
-```bash
-pytest                       # 运行全部测试
-telecom-agent doctor         # 排查运行时路径与配置
+```powershell
+.\.venv\Scripts\python.exe -m pytest
 ```
 
-面向开发者的架构说明见 [`CLAUDE.md`](CLAUDE.md)；设计与分阶段实现记录见
-`docs/superpowers/`。
+Automated tests do not replace real school, mailbox and bot acceptance testing.
