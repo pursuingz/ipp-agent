@@ -337,7 +337,10 @@ TOOLS = [
             "description": (
                 "SynapseS class schedule (timetable) across the user's enabled schools. "
                 "Call for 'what classes today', 'tomorrow's classes', 'this/next week's schedule'. "
-                "query_type='day' for a single day, query_type='week' for a Mon-Sun week."
+                "query_type='day' for a single day, query_type='week' for a Mon-Sun week. "
+                "Results include computed date_label/weekday and window start_label/end_label "
+                "in Europe/Paris; use these date-weekday pairs in tables and prose. "
+                "end_date_label gives the end date, including overnight events."
             ),
             "parameters": {
                 "type": "object",
@@ -1857,6 +1860,7 @@ def tool_get_schedule(
     query_type='week' → a Mon–Sun week (week_offset 0=this, 1=next, -1=last).
     """
     import datetime as _dt
+    from telecom_agent.campus.calendar import date_label, weekday_name
     from telecom_agent.campus.schedule import collect_schedule
     from telecom_agent.campus.synapses import PARIS_TZ
 
@@ -1872,20 +1876,29 @@ def tool_get_schedule(
         start, end = monday, monday + _dt.timedelta(days=6)
 
     items = collect_schedule(start=start, end=end)
+    events = []
+    for it in items:
+        local_start = it["start"].astimezone(PARIS_TZ)
+        local_end = it["end"].astimezone(PARIS_TZ)
+        events.append({
+            "start": local_start.strftime("%Y-%m-%d %H:%M"),
+            "end": local_end.strftime("%H:%M"),
+            "weekday": weekday_name(local_start.date()),
+            "date_label": date_label(local_start.date()),
+            "end_date_label": date_label(local_end.date()),
+            "room": it["room"],
+            "school": it["school"],
+            "course": it.get("description") or it["title"],
+            "type": it["type"],
+        })
     return {
-        "window": {"start": start.isoformat(), "end": end.isoformat()},
+        "timezone": "Europe/Paris",
+        "window": {
+            "start": start.isoformat(), "end": end.isoformat(),
+            "start_label": date_label(start), "end_label": date_label(end),
+        },
         "count": len(items),
-        "events": [
-            {
-                "start": it["start"].strftime("%Y-%m-%d %H:%M"),
-                "end": it["end"].strftime("%H:%M"),
-                "room": it["room"],
-                "school": it["school"],
-                "course": it.get("description") or it["title"],
-                "type": it["type"],
-            }
-            for it in items
-        ],
+        "events": events,
     }
 
 

@@ -130,6 +130,7 @@ telecom_agent/
     synapses.py       # SynapseS client (schedule + grades)
     ddl.py            # DDL aggregation across enabled schools
     schedule.py       # schedule aggregation
+    calendar.py       # deterministic localized date/weekday labels for agent context
     grades.py         # grades aggregation
     status.py         # per-school setup/session status
     launch.py         # login orchestration entry
@@ -222,6 +223,13 @@ category is being reworked, not as a big-bang move).
 **Bots**: Telegram and WeChat share the same `agent/chat_loop.py` engine and add
 a platform-specific message layer. A shared `build_date_context` keeps their
 prompt context consistent with the CLI.
+
+**Calendar labels**: `campus/calendar.py` computes weekdays from full dates;
+translations live in `locales/calendar.<language>.json`. Schedule tool results
+carry computed date labels after converting event timestamps to Europe/Paris.
+Keep the original event fields compatible, and use these labels in the shared
+agent prompt instead of asking the model to infer weekdays. Regression tests
+belong in `tests/test_agent_campus_tools.py` and `tests/test_date_context.py`.
 
 ### Root-level layout
 

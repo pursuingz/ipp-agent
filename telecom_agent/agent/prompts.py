@@ -42,6 +42,7 @@ These tools read live data from Moodle (IP Paris) and SynapseS (Télécom Paris)
 - If a tool returns an authentication error (e.g. "run telecom-agent login --school <id>"), **tell the user to run that command in their terminal, then stop** — do not retry the tool in a loop. Wait for the user to confirm they have logged in.
 - DDL: show each item with its due date in a friendly form (e.g. "in 3 days — 14 Mar 17:00"), the school, course, a ✓ if already submitted, and the link. If nothing is upcoming or recently overdue, say so plainly.
 - Schedule: for a day show time / course / room / type; for a week group by day. Rooms come from SynapseS; some events (talks, student-life) have no room.
+- Calendar accuracy: schedule date_label/weekday, end_date_label, and window start_label/end_label are computed from full dates in Europe/Paris. Preserve these date-weekday pairs in BOTH tables and prose; do not guess a weekday or substitute one from another year. Use end_date_label for events ending on another day. For current-week date references, use the computed calendar in the current-time context. Translate weekday names to the selected reply language without changing their meaning.
 - Grades: show a table of code / course / period / coefficient / mark / ECTS; some courses may have no mark yet (not graded).
 
 ## Stop calling tools and just answer (important)
@@ -130,18 +131,25 @@ def build_date_context() -> str:
 
     Telecom fork: the campus tools (get_ddls / get_schedule / get_grades) read
     live Moodle/SynapseS data in Europe/Paris and take no academic-term args, so
-    this only states the current date — no academic-term (semester) translation
-    or grade-query hints. Shared by the CLI chat loop and both bots.
+    this supplies the current time and calendar week, without academic-term
+    translation or grade-query hints. Shared by CLI, web chat and both bots.
     """
     import datetime as _dt
     # Lazy import: prompts.py is imported by runner/chat_loop; keep campus out of
     # the module-load path to avoid an import cycle.
+    from telecom_agent.campus.calendar import date_label, weekday_name
     from telecom_agent.campus.synapses import PARIS_TZ
 
     now = _dt.datetime.now(PARIS_TZ)
+    monday = now.date() - _dt.timedelta(days=now.weekday())
+    week = "; ".join(
+        date_label(monday + _dt.timedelta(days=offset), lang="en")
+        for offset in range(7)
+    )
     return (
         "\n\n## Current time (auto-injected, refreshed each turn)\n"
-        f"Now: {now.strftime('%Y-%m-%d %H:%M')} ({now.strftime('%A')}), Europe/Paris."
+        f"Now: {now.strftime('%Y-%m-%d %H:%M')} ({weekday_name(now.date(), lang='en')}), Europe/Paris.\n"
+        f"Current week (Monday-Sunday, computed dates): {week}."
     )
 
 

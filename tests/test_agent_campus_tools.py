@@ -11,10 +11,13 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 import telecom_agent.agent.tools as tools
 import telecom_agent.campus.ddl as ddl_mod
 import telecom_agent.campus.schedule as sched_mod
 import telecom_agent.campus.grades as grades_mod
+from telecom_agent.i18n import language_context
 
 _TZ = timezone(timedelta(hours=2))
 
@@ -108,6 +111,64 @@ def test_get_schedule_day_window(monkeypatch):
     tools.run_tool("get_schedule", {"query_type": "day", "date": "2025-09-15"})
     assert str(captured["start"]) == "2025-09-15"
     assert str(captured["end"]) == "2025-09-15"  # day window is start==end
+
+
+@pytest.mark.parametrize("lang,weekday", [
+    ("en", "Thursday"), ("fr", "jeudi"), ("zh", "星期四"),
+])
+def test_schedule_supplies_computed_weekday_in_selected_language(monkeypatch, lang, weekday):
+    event = {
+        "school": "telecom-paris", "title": "Forum des Associations",
+        "start": datetime(2026, 9, 10, 13, 30, tzinfo=_TZ),
+        "end": datetime(2026, 9, 10, 17, 30, tzinfo=_TZ),
+        "room": None, "type": "Vie étudiante",
+    }
+    monkeypatch.setattr(sched_mod, "collect_schedule", lambda **kwargs: [event])
+    with language_context(lang):
+        out = json.loads(tools.run_tool("get_schedule", {"query_type": "day", "date": "2026-09-10"}))
+
+    assert out["timezone"] == "Europe/Paris"
+    assert out["events"][0] == {
+        "start": "2026-09-10 13:30", "end": "17:30",
+        "weekday": weekday, "date_label": f"2026-09-10 ({weekday})",
+        "end_date_label": f"2026-09-10 ({weekday})",
+        "room": None, "school": "telecom-paris",
+        "course": "Forum des Associations", "type": "Vie étudiante",
+    }
+    assert out["window"] == {
+        "start": "2026-09-10", "end": "2026-09-10",
+        "start_label": f"2026-09-10 ({weekday})", "end_label": f"2026-09-10 ({weekday})",
+    }
+    assert "weekday" not in event  # Rendering must not mutate the collector's data.
+
+
+def test_schedule_weekday_depends_on_year_and_request_language(monkeypatch):
+    monkeypatch.setattr(sched_mod, "collect_schedule", lambda **kwargs: [])
+    for lang, label in [("en", "Wednesday"), ("fr", "mercredi"), ("zh", "星期三"), ("en", "Wednesday")]:
+        with language_context(lang):
+            out = tools.tool_get_schedule(query_type="day", date="2025-09-10")
+        assert out["count"] == 0
+        assert out["events"] == []
+        assert out["window"]["start_label"] == f"2025-09-10 ({label})"
+        assert out["window"]["end_label"] == f"2025-09-10 ({label})"
+
+
+@pytest.mark.parametrize("start,end,expected", [
+    ("2026-09-09T22:30:00+00:00", "2026-09-09T23:30:00+00:00",
+     ("2026-09-10 00:30", "01:30", "Thursday", "2026-09-10 (Thursday)", "2026-09-10 (Thursday)")),
+    ("2026-12-31T22:30:00+00:00", "2026-12-31T23:30:00+00:00",
+     ("2026-12-31 23:30", "00:30", "Thursday", "2026-12-31 (Thursday)", "2027-01-01 (Friday)")),
+    ("2026-03-29T00:30:00+00:00", "2026-03-29T01:30:00+00:00",
+     ("2026-03-29 01:30", "03:30", "Sunday", "2026-03-29 (Sunday)", "2026-03-29 (Sunday)")),
+])
+def test_schedule_labels_use_paris_dates_including_overnight_and_dst(monkeypatch, start, end, expected):
+    monkeypatch.setattr(sched_mod, "collect_schedule", lambda **kwargs: [{
+        "school": "telecom-paris", "title": "Test event", "room": "A1", "type": "Cours",
+        "start": datetime.fromisoformat(start), "end": datetime.fromisoformat(end),
+    }])
+    with language_context("en"):
+        event = tools.tool_get_schedule(query_type="day", date=expected[0][:10])["events"][0]
+    assert tuple(event[key] for key in ("start", "end", "weekday", "date_label", "end_date_label")) == expected
 
 
 def test_get_grades_dispatch(monkeypatch):
