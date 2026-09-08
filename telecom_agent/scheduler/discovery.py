@@ -215,6 +215,17 @@ def _own_task(task_name: str) -> bool:
     return bool(re.fullmatch(r"\\(?:TelecomAgent\\)?(?:TelecomAgent|SJTUAgent)-[^\\]+", task_name, re.I))
 
 
+def _windows_action_path(value: str | None) -> str | None:
+    if not value:
+        return value
+    # Legacy tasks can retain enclosing quotes in XML path fields, not just argv.
+    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        value = value[1:-1]
+    if '"' in value:
+        raise ValueError("invalid_action_path_quotes")
+    return value
+
+
 def parse_task(task_name: str, xml: str, instance: dict | None = None) -> dict:
     suffix = task_name.rsplit("-", 1)[-1]
     item = _empty_service(task_name, SUFFIXES.get(suffix))
@@ -229,13 +240,14 @@ def parse_task(task_name: str, xml: str, instance: dict | None = None) -> dict:
         actions = root.find(f"{{{NS}}}Actions")
         if actions is None or len(actions) != 1 or actions[0].tag != f"{{{NS}}}Exec":
             raise ValueError("unsupported_actions")
-        program = value("Actions/Exec/Command")
+        program = _windows_action_path(value("Actions/Exec/Command"))
+        working_directory = _windows_action_path(value("Actions/Exec/WorkingDirectory"))
         arguments = value("Actions/Exec/Arguments") or ""
         if not program:
             raise ValueError("missing_command")
         argv = split_windows_arguments(arguments)
         item.update(program=program, arguments=arguments, argv=argv,
-                    working_directory=value("Actions/Exec/WorkingDirectory"),
+                    working_directory=working_directory,
                     enabled=_bool(value("Settings/Enabled")),
                     user_id=value("Principals/Principal/UserId"),
                     logon_type=value("Principals/Principal/LogonType"),

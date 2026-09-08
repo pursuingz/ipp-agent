@@ -116,6 +116,75 @@ def managed_arguments(instance, subcommand="remind-check"):
     ])
 
 
+@pytest.mark.parametrize("quoted_cwd", [False, True])
+def test_quoted_task_paths_are_normalized_before_route_matching(scheduler_os, instance, quoted_cwd):
+    from telecom_agent.scheduler import discovery
+    cwd = '"' + instance["project_root"] + '"' if quoted_cwd else ""
+    scheduler_os.tasks[r"\TelecomAgent-user-campus-a-RemindCheck"] = definition(
+        '"' + instance["python_executable"] + '"', managed_arguments(instance), cwd=cwd)
+    result = discovery.discover_existing_services(instance=instance)
+    item = result["services"][0]
+    assert result["complete"] is True
+    assert item["program"] == instance["python_executable"]
+    assert item["project_root"] == instance["project_root"]
+    assert item["path_matches"] is True
+    assert item["error_code"] is None
+
+
+@pytest.mark.parametrize("program", [
+    '"C:\\Old Project\\.venv\\Scripts\\pythonw.exe',
+    'C:\\Old Project\\.venv\\Scripts\\pythonw.exe"',
+    '"C:\\Old Project\\.venv\\Scripts\\pythonw.exe" -m telecom_agent',
+    '"C:\\Old"Project\\.venv\\Scripts\\pythonw.exe"',
+])
+def test_malformed_task_path_quotes_remain_unknown(scheduler_os, program):
+    from telecom_agent.scheduler import discovery
+    scheduler_os.tasks[r"\TelecomAgent-RemindCheck"] = definition(program, "-m telecom_agent remind-check")
+    result = discovery.discover_existing_services()
+    assert result["complete"] is False
+    assert result["services"][0]["error_code"] == "invalid_definition"
+    assert result["services"][0]["project_root"] is None
+
+
+def test_quoted_legacy_task_can_be_discovered_and_taken_over(scheduler_os, tmp_path, monkeypatch):
+    from telecom_agent import bootstrap, instances
+    from telecom_agent.scheduler import taskschd
+    old_root, new_root = tmp_path / "Old Project", tmp_path / "New Project"
+    old_home = tmp_path / "Old Data"
+    new_root.mkdir()
+    old_home.mkdir()
+    registry = tmp_path / "registry.json"
+    monkeypatch.chdir(new_root)
+    monkeypatch.setenv("TELECOM_AGENT_REGISTRY", str(registry))
+    monkeypatch.setenv("TELECOM_AGENT_LEGACY_SJTU_HOME", str(tmp_path / "Legacy Data"))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "User Home"))
+    monkeypatch.setattr(instances, "default_home", lambda app="telecom-agent": old_home)
+    config = old_home / "config.json"
+    original_config = {"language": "zh", "language_selected": True,
+                       "schools": [{"id": "telecom-paris", "enabled": False}]}
+    config.write_text(json.dumps(original_config), encoding="utf-8")
+    old_program = str(old_root / ".venv" / "Scripts" / "pythonw.exe")
+    old_task = r"\TelecomAgent-RemindCheck"
+    xml = definition('"' + old_program + '"', "-m telecom_agent remind-check")
+    scheduler_os.tasks[old_task] = xml
+    answers = iter(["1", "2", "y"])
+    result = bootstrap.prepare_setup(new_root, registry_file=registry, interactive=True,
+        input_fn=lambda _: next(answers), output_fn=lambda _: None)
+    assert result["action"] == "takeover"
+    instance = result["instance"]
+    assert instance["previous_project_root"] == str(old_root)
+    assert instance["data_dir"] == str(old_home)
+    assert json.loads(config.read_text(encoding="utf-8")) == original_config
+    assert scheduler_os.tasks[old_task] == xml
+    assert all("-Command" in command for command, _ in scheduler_os.calls)
+    source = instance["pending_services"][0]
+    installed = taskschd.install(service_names=("remind-check",), instance=instance,
+        replace_existing={"remind-check": source}, preserve_schedule=True)
+    service = installed["services"][0]
+    assert service["success"] is True
+    assert Path(service["backup_path"]).read_text(encoding="utf-16") == xml
+
+
 def test_discovery_is_stdlib_only_before_runtime_imports():
     script = """
 import sys
