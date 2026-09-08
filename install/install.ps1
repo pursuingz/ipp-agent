@@ -128,14 +128,27 @@ Invoke-PythonCommand -PythonCommand $PythonCommand -Arguments @(
 $VenvDir = Join-Path $ProjectDir ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 
+if (-not $NoSetup) {
+    & $PythonCommand.Executable @($PythonCommand.PrefixArgs + @(
+        "-c", "import sys; sys.path.insert(0, sys.argv[1]); from telecom_agent.bootstrap import main; raise SystemExit(main(['--prepare-install']))", $ProjectDir
+    ))
+    if ($LASTEXITCODE -eq 20) { exit 0 }
+    if ($LASTEXITCODE -ne 0) { throw "Installation preflight stopped. Existing installations were not replaced." }
+}
+
 if ($ForceRecreateVenv -and (Test-Path $VenvDir)) {
-    Write-Log "Recreating virtual environment: $VenvDir"
-    Remove-Item -Recurse -Force $VenvDir
+    $ResolvedVenv = (Resolve-Path -LiteralPath $VenvDir).Path
+    $ExpectedVenv = [System.IO.Path]::GetFullPath((Join-Path $ProjectDir ".venv"))
+    if ($ResolvedVenv -ne $ExpectedVenv -or ((Get-Item -LiteralPath $VenvDir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Refusing to recreate an environment outside the installation directory."
+    }
+    $Answer = Read-Host "Delete and recreate this virtual environment: $ResolvedVenv ? [y/N]"
+    if ($Answer -notin @("y", "Y", "yes")) { exit 0 }
+    Remove-Item -LiteralPath $ResolvedVenv -Recurse -Force
 }
 
 if ((Test-Path $VenvDir) -and -not (Test-Path $VenvPython)) {
-    Write-Log "Detected broken virtual environment, recreating: $VenvDir"
-    Remove-Item -Recurse -Force $VenvDir
+    throw "The virtual environment is incomplete. Inspect $VenvDir and rerun with -ForceRecreateVenv to confirm its replacement."
 }
 
 if (-not (Test-Path $VenvDir)) {
@@ -168,31 +181,25 @@ if (-not $SkipPlaywright) {
     Invoke-ExternalCommand -Executable $VenvPython -Arguments @("-m", "playwright", "install", "chromium") -ErrorMessage "Failed to install Playwright Chromium."
 }
 
-# Add .venv\Scripts to the current user's PATH (persistent, user scope)
-$VenvScripts = Join-Path $VenvDir "Scripts"
-$CurrentUserPath = [System.Environment]::GetEnvironmentVariable("PATH", "User")
-if ($CurrentUserPath -notlike "*$VenvScripts*") {
-    Write-Log "Adding $VenvScripts to user PATH"
-    [System.Environment]::SetEnvironmentVariable(
-        "PATH",
-        "$VenvScripts;$CurrentUserPath",
-        "User"
-    )
-    # Also update PATH for the current session so telecom-agent works immediately
-    $env:PATH = "$VenvScripts;$env:PATH"
-    Write-Host ""
-    Write-Host "Added to PATH: $VenvScripts"
-    Write-Host "(Effective immediately in this session; new terminals will also pick it up.)"
-} else {
-    Write-Host ""
-    Write-Host "$VenvScripts is already in PATH."
-}
-
 if (-not $NoSetup) {
     Write-Log "Launching telecom-agent setup"
+    $PathArgs = @()
+    $env:TELECOM_AGENT_SETUP_SESSION = [guid]::NewGuid().ToString('N')
     & $VenvPython -m telecom_agent setup
     $SetupExit = $LASTEXITCODE
-    & $VenvPython -m telecom_agent.install_messages --platform windows --python $VenvPython --setup-exit $SetupExit
+    if ($SetupExit -eq 0) {
+        & $VenvPython -c "from telecom_agent.bootstrap import confirm_default_launch; raise SystemExit(0 if confirm_default_launch() else 20)"
+        if ($LASTEXITCODE -eq 0) {
+            $VenvScripts = Join-Path $VenvDir "Scripts"
+            $CurrentUserPath = [System.Environment]::GetEnvironmentVariable("PATH", "User")
+            $OtherEntries = @($CurrentUserPath -split ';' | Where-Object { $_ -and $_ -ne $VenvScripts })
+            [System.Environment]::SetEnvironmentVariable("PATH", (@($VenvScripts) + $OtherEntries -join ';'), "User")
+            $env:PATH = "$VenvScripts;$env:PATH"
+            Write-Log "Default command path: $VenvScripts"
+            $PathArgs = @("--path-configured")
+        }
+    }
+    & $VenvPython -m telecom_agent.install_messages --platform windows --python $VenvPython --setup-exit $SetupExit @PathArgs
     exit $SetupExit
 }
 

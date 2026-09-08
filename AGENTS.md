@@ -156,6 +156,38 @@ telecom_agent/
 
 ### Key design patterns
 
+**Instance management (current implementation work)**: `instances.py` owns the
+stdlib-only instance registry, installation binding and read-only discovery;
+`bootstrap.py` selects an instance before importing runtime/config modules.
+`cli.build_parser()` must remain read-only under an explicit
+`i18n.language_context(...)`. `cli_options.py` owns setup argument declarations
+and lazy setup dispatch; it must not import runtime paths, configuration, dotenv
+or the setup wizard while registering arguments. Help/preflight parser regression
+tests belong in `tests/test_cli_bootstrap_help.py`.
+`setup_features.py` presents passive feature checks and confirms individual
+instance-owned background-service changes; it never installs an unselected service.
+Managed instances have explicit data paths and never auto-migrate credentials.
+The repository-local `.telecom-instance.json` binding contains paths/identifiers,
+not credentials, and is never committed. A confirmed clean first installation
+skips the discovery report and conflict menu; failed/incomplete discovery is not
+an empty result. Setup must not change PATH, credentials or system tasks during
+discovery or after canceling instance selection. Takeover preserves user data and
+never deletes source directories; independent instances isolate state and tasks.
+Runtime metadata and backups stay in the selected runtime directory or the user
+registry, never in source control. Tests use fresh ignored `.test_runtime_*/`
+directories and mock all OS scheduler changes and external delivery.
+
+**Capability facts**: `capabilities.py` owns the packaged capability catalog and
+passive runtime-status projection. Shared prompts load a compact capability
+summary and tools provide detailed facts on demand. Configuration presence,
+verified sessions, task enablement, path ownership and delivery evidence are
+separate states. Unknown/permission-denied checks must remain unknown; never
+expose credentials or claim notification delivery from a successful task exit.
+New instance/capability messages belong in `locales/instances.<language>.json`
+and `locales/capabilities.<language>.json`, with EN/FR/ZH parity. Regression tests
+belong in `tests/test_instances*.py`, `tests/test_bootstrap*.py`,
+`tests/test_capabilities*.py` and focused scheduler/reminder test modules.
+
 **Localization resources**: `locales/en.json`, `fr.json`, and `zh.json` hold
 shared messages. Larger surfaces use `locales/<namespace>.<language>.json`
 (for example `setup.fr.json`), merged by `i18n.py`. Keys are namespaced and

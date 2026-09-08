@@ -25,7 +25,6 @@ COPY = {
         "llm_error": "Report generation unavailable", "ddl_error": "Assignments unavailable",
         "schedule_error": "Schedule unavailable", "language": "English",
         "reminder": "Reminder", "deadline": "Deadline reminder", "guard": "Urgent deadline reminder",
-        "start": "Starts in 10 minutes", "end": "Due in 20 minutes",
         "just_started": "Just started", "just_due": "Just reached the deadline",
         "guard_due": "Due in 3 minutes; not submitted yet", "school": "School:",
         "morning": "Good morning", "evening": "Good evening", "late_night": "getting late",
@@ -42,7 +41,6 @@ COPY = {
         "llm_error": "Génération du rapport indisponible", "ddl_error": "Devoirs indisponibles",
         "schedule_error": "Emploi du temps indisponible", "language": "French",
         "reminder": "Rappel", "deadline": "Rappel d'échéance", "guard": "Rappel d'échéance urgent",
-        "start": "Début dans 10 minutes", "end": "Échéance dans 20 minutes",
         "just_started": "Vient de commencer", "just_due": "Échéance tout juste atteinte",
         "guard_due": "Échéance dans 3 minutes ; pas encore rendu", "school": "École :",
         "morning": "Bonjour", "evening": "Bonsoir", "late_night": "se fait tard",
@@ -59,7 +57,6 @@ COPY = {
         "llm_error": "报告生成暂不可用", "ddl_error": "作业信息暂不可用",
         "schedule_error": "课表暂不可用", "language": "Simplified Chinese",
         "reminder": "提醒", "deadline": "截止提醒", "guard": "DDL 紧急保底提醒",
-        "start": "10 分钟后开始", "end": "还有 20 分钟截止",
         "just_started": "刚刚开始", "just_due": "刚刚截止",
         "guard_due": "还有 3 分钟截止，当前仍未提交", "school": "学校：",
         "morning": "早上好", "evening": "晚上好", "late_night": "都这么晚了",
@@ -216,24 +213,27 @@ def test_reminder_sends_localized_labels_preserving_user_content(isolated, monke
     remind = load_script("remind_check", isolated, monkeypatch)
     isolated.i18n.set_language(lang)
     now = freeze(remind, monkeypatch)
-    start = now + dt.timedelta(minutes=-1 if already_started else 10)
-    end = now + dt.timedelta(minutes=-1 if already_started else 20)
+    start = now + dt.timedelta(minutes=-1 if already_started else 0)
+    end = now + dt.timedelta(minutes=-1 if already_started else 0)
     isolated.paths.atomic_write_json(remind.REMINDERS_PATH, {"reminders": [
         {"id": 1, "title": "Réunion 张老师", "note": "Bring original notes 原文", "start": start.isoformat(), "end": end.isoformat()},
     ]})
     monkeypatch.setattr(remind, "_load_pending_ddls", lambda: [])
     sent = []
-    monkeypatch.setattr(remind, "_send_notification", lambda *args: sent.append(args))
+    monkeypatch.setattr(remind, "_send_notification", lambda *args: sent.append(args) or True)
     remind.check_and_notify()
     assert len(sent) == 2
     assert COPY[lang]["reminder"] in sent[0][0]
     assert COPY[lang]["deadline"] in sent[1][0]
-    assert COPY[lang]["just_started" if already_started else "start"] == sent[0][1]
-    assert COPY[lang]["just_due" if already_started else "end"] == sent[1][1]
+    assert COPY[lang]["just_started"] == sent[0][1]
+    assert COPY[lang]["just_due"] == sent[1][1]
     assert all("Réunion 张老师\nBring original notes 原文" == item[2] for item in sent)
     remind.check_and_notify()
     assert len(sent) == 2
-    assert set(json.loads(remind.STATE_PATH.read_text())) == {"1:start", "1:end"}
+    assert set(json.loads(remind.STATE_PATH.read_text())) == {
+        f"1:{phase}:{target.astimezone(dt.timezone.utc).isoformat()}"
+        for phase, target in (("start", start), ("end", end))
+    }
 
 
 @pytest.mark.parametrize("lang", LANGUAGES)
@@ -246,7 +246,7 @@ def test_guard_sends_localized_warning_and_preserves_course(isolated, monkeypatc
     ])
     monkeypatch.setattr(remind, "_load_cfg", lambda: {"ddl_deadline_guard_open_url": False})
     sent = []
-    monkeypatch.setattr(remind, "_send_notification", lambda *args: sent.append(args))
+    monkeypatch.setattr(remind, "_send_notification", lambda *args: sent.append(args) or True)
     state = {}
     assert remind._check_deadline_guard(state)
     title, subtitle, body = sent[0]
@@ -402,12 +402,15 @@ def test_task_boundaries_reload_saved_preference_without_erasing_override(isolat
         expected = "report"
     elif script == "remind_check":
         now = freeze(module, monkeypatch)
-        reminder = {"id": 1, "title": "Réunion 中文", "start": (now + dt.timedelta(minutes=10)).isoformat()}
+        reminder = {"id": 1, "title": "Réunion 中文", "start": now.isoformat()}
         monkeypatch.setattr(module, "_load_reminders", lambda: [reminder])
-        monkeypatch.setattr(module, "_load_state", lambda: {})
         monkeypatch.setattr(module, "_load_pending_ddls", lambda: [])
-        monkeypatch.setattr(module, "_send_notification", lambda title, *a: sent.append(title))
-        run = module.check_and_notify
+        monkeypatch.setattr(module, "_send_notification", lambda title, *a: sent.append(title) or True)
+
+        def run():
+            reminder["id"] += 1
+            module.check_and_notify()
+
         expected = "reminder"
     elif script == "care_check":
         freeze(module, monkeypatch, hour=8)
@@ -442,21 +445,25 @@ def test_reminder_list_localizes_headers_and_all_statuses(isolated, monkeypatch,
     isolated.i18n.set_language(lang)
     now = freeze(module, monkeypatch)
     labels = {
-        "en": ("No reminders", "Status", "Title", "Start time", "Deadline", "Expired", "In progress", "Pending"),
-        "fr": ("Aucun rappel", "État", "Titre", "Heure de début", "Échéance", "Expiré", "En cours", "En attente"),
-        "zh": ("暂无提醒", "状态", "标题", "开始时间", "截止时间", "已过期", "进行中", "待触发"),
+        "en": ("No reminders", "Status", "Title", "Start time", "Deadline", "Expired", "In progress", "Pending", "Missed polling window"),
+        "fr": ("Aucun rappel", "État", "Titre", "Heure de début", "Échéance", "Expiré", "En cours", "En attente", "Délai de rappel dépassé"),
+        "zh": ("暂无提醒", "状态", "标题", "开始时间", "截止时间", "已过期", "进行中", "待触发", "已错过补发窗口"),
     }[lang]
     module.print_list()
     assert labels[0] in capsys.readouterr().out
     reminders = [{"id": index, "title": f"原文 Réunion {index}", "start": (now + dt.timedelta(minutes=offset)).isoformat()}
-                 for index, offset in enumerate((-60, 10, 120), 1)]
+                 for index, offset in enumerate((-60, 0, 10, -60), 1)]
     isolated.paths.atomic_write_json(module.REMINDERS_PATH, {"reminders": reminders})
+    # Accepted past requests are expired; unsent past requests missed the window.
+    isolated.paths.atomic_write_json(module.STATE_PATH, {"1:start": reminders[0]["start"]})
     module.print_list()
     output = capsys.readouterr().out
     for label in labels[1:]:
         assert label in output
-    for reminder in reminders:
+    for reminder, status in zip(reminders, labels[5:], strict=True):
         assert reminder["title"] in output
+        row = next(line for line in output.splitlines() if reminder["title"] in line)
+        assert status in row
 
 
 @pytest.mark.parametrize("lang", LANGUAGES)
@@ -467,8 +474,8 @@ def test_guard_missing_names_and_care_html_preserve_literal_text(isolated, monke
     monkeypatch.setattr(remind, "_load_pending_ddls", lambda: [{"due": now + dt.timedelta(minutes=3)}])
     monkeypatch.setattr(remind, "_load_cfg", lambda: {})
     sent = []
-    monkeypatch.setattr(remind, "_send_notification", lambda *a: sent.append(a))
-    remind._check_deadline_guard({})
+    monkeypatch.setattr(remind, "_send_notification", lambda *a: sent.append(a) or True)
+    assert remind._check_deadline_guard({})
     for name in {"en": ("Unknown course", "Unknown assignment"), "fr": ("Cours inconnu", "Devoir inconnu"), "zh": ("未知课程", "未知作业")}[lang]:
         assert name in sent[0][2]
 

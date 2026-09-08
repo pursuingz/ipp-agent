@@ -7,15 +7,34 @@ import sys
 from pathlib import Path
 
 from telecom_agent import __version__, i18n
-from telecom_agent.campus.ddl import collect_ddls
-from telecom_agent.campus.grades import collect_grades
-from telecom_agent.campus.schedule import collect_schedule
-from telecom_agent.config import cfg
+from telecom_agent.cli_options import register_setup_parser
 from telecom_agent.i18n import t
-from telecom_agent.paths import describe_runtime_paths
-from telecom_agent.scheduler import available_service_names, current_platform_name, install_daemons
-from telecom_agent.setup_wizard import register_setup_parser
+from telecom_agent.scheduler import available_service_names, current_platform_name
 from telecom_agent.terminal_ui import print_json
+
+
+_RUNTIME_IMPORTS = {
+    "cfg": "telecom_agent.config",
+    "collect_ddls": "telecom_agent.campus.ddl",
+    "collect_grades": "telecom_agent.campus.grades",
+    "collect_schedule": "telecom_agent.campus.schedule",
+    "describe_runtime_paths": "telecom_agent.paths",
+    "install_daemons": "telecom_agent.scheduler",
+}
+
+
+def _runtime_dependency(name):
+    if name not in globals():
+        from importlib import import_module
+        globals()[name] = getattr(import_module(_RUNTIME_IMPORTS[name]), name)
+    return globals()[name]
+
+
+def __getattr__(name):
+    # Preserve existing CLI exports without importing runtime during preflight.
+    if name not in _RUNTIME_IMPORTS:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return _runtime_dependency(name)
 
 
 class _LocalizedHelpFormatter(argparse.HelpFormatter):
@@ -106,7 +125,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
     payload = {
         "version": __version__,
-        "paths": describe_runtime_paths(),
+        "paths": _runtime_dependency("describe_runtime_paths")(),
         "setup": agent.tool_check_setup(),
     }
     if getattr(args, "check", False):
@@ -301,7 +320,7 @@ def _cmd_ddl(args: argparse.Namespace) -> int:
         return 1
 
     include_past = getattr(args, "all", False)
-    items = collect_ddls(schools=schools, include_past=include_past)
+    items = _runtime_dependency("collect_ddls")(schools=schools, include_past=include_past)
 
     if not items:
         if include_past:
@@ -339,7 +358,7 @@ def _filter_enabled_schools(args: argparse.Namespace):
     Returns the school list, or None if the selection is empty/invalid (a
     message is printed in that case so the caller can just `return 1`).
     """
-    schools = cfg.enabled_schools()
+    schools = _runtime_dependency("cfg").enabled_schools()
     if getattr(args, "school", None):
         schools = [s for s in schools if s.id == args.school]
         if not schools:
@@ -358,7 +377,7 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
 
     start = getattr(args, "from_date", None)
     end = getattr(args, "to_date", None)
-    items = collect_schedule(schools=schools, start=start, end=end)
+    items = _runtime_dependency("collect_schedule")(schools=schools, start=start, end=end)
 
     if not items:
         print(t("cli.schedule.empty"))
@@ -384,7 +403,7 @@ def _cmd_grades(args: argparse.Namespace) -> int:
     if schools is None:
         return 1
 
-    rows = collect_grades(schools=schools)
+    rows = _runtime_dependency("collect_grades")(schools=schools)
 
     if not rows:
         print(t("cli.grades.empty"))
@@ -523,7 +542,10 @@ def _cmd_manage_skill(args: argparse.Namespace) -> int:
 
 def _cmd_web(args: argparse.Namespace) -> int:
     from telecom_agent.web.server import start
-    start(port=args.port, open_browser=not args.no_browser)
+    from telecom_agent.instances import runtime_instance
+    instance = runtime_instance()
+    port = args.port if args.port is not None else (instance["web_port"] if instance else 7860)
+    start(port=port, open_browser=not args.no_browser)
     return 0
 
 
@@ -552,7 +574,7 @@ def _cmd_install_daemons(args: argparse.Namespace) -> int:
         if hasattr(args, "telegram_throttle"):
             platform_kwargs["telegram_throttle"] = args.telegram_throttle
 
-        payload = install_daemons(
+        payload = _runtime_dependency("install_daemons")(
             service_names=tuple(args.services) if args.services else None,
             python_executable=Path(args.python_executable),
             daily_report_time=args.daily_report_time,
@@ -593,6 +615,7 @@ def _add_passthrough_parser(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build without runtime access inside an explicit i18n.language_context."""
     parser = _LocalizedArgumentParser(prog="telecom-agent", description=t("cli.help.description"))
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}",
                         help=t("cli.parser.version"))
@@ -705,7 +728,7 @@ def build_parser() -> argparse.ArgumentParser:
     web_parser.add_argument(
         "--port",
         type=int,
-        default=7860,
+        default=None,
         help=t("cli.help.port"),
     )
     web_parser.add_argument(
@@ -833,7 +856,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             parser.parse_args(argv)
     try:
-        cfg.reload_if_changed()
+        _runtime_dependency("cfg").reload_if_changed()
         if not getattr(args, "command", None):
             return _cmd_chat(argparse.Namespace(script_args=[]))
         return args.func(args)

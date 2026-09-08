@@ -9,8 +9,8 @@ A command-line campus assistant for Télécom Paris / IP Paris students. It aggr
 and provides an **LLM chat assistant** that can use these capabilities, along with
 Telegram and WeChat bots.
 
-> Applies to versions that include the campus setup wizard update (2026-09-06).
-> All commands use the `telecom-agent` prefix.
+> Applies to the instance management and capability-status update (2026-09-08).
+> Commands use `telecom-agent` from the selected instance's environment (§2.1).
 
 ---
 
@@ -60,6 +60,7 @@ Manual installation:
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -e .
+python -m telecom_agent setup
 ```
 
 Login requires **Playwright + Chromium** for automated browser authentication.
@@ -68,23 +69,72 @@ If the installation script did not install them, add them manually:
 pip install playwright && python -m playwright install chromium
 ```
 
-After installation, run `telecom-agent doctor` at any time to inspect runtime paths
+After completing setup, run `telecom-agent doctor` to inspect runtime paths
 and configuration status.
+
+### 2.1 Choose an Installation and Instance
+
+On an unbound installation, interactive setup asks for your language **before**
+the read-only local preflight. If discovery conclusively finds no existing
+instance, it goes straight to normal configuration without an inventory report,
+conflict menu or full feature inventory. Checks still run, and background changes
+still require per-service confirmation. Otherwise, the four choices are:
+
+| Choice | Effect |
+|---|---|
+| Use the old installation | Keep its entrypoint and end this installation's setup |
+| Take over and preserve data | Bind this installation to the old instance and retain its data directory |
+| Create an independent instance | Start with fresh settings, a separate data directory, task names and web port |
+| Exit | Leave existing installations unchanged |
+
+Discovery checks known local locations and tasks, not every clone on disk.
+Incomplete checks, damaged configuration or permission errors are not an empty
+result; unknown tasks are not automatically replaced. Canceling preflight does
+not change existing credentials, tasks or PATH. Downloaded files are not deleted.
+
+The `.telecom-instance.json` file in each installation records its binding,
+without credentials; do not commit it. A bound installation continues using its
+instance without repeating the choice menu. Independent instances do not import
+credentials from old checkouts or inherited environments. Separate instances
+do not make it safe to run two bots with the same account/token simultaneously.
+
+**Default command:** the installer may offer to update PATH only after setup
+finishes successfully in that installer session, with explicit consent, for a
+clean first installation or a takeover. An earlier completed setup does not
+authorize a later installer run.
+An independent instance never replaces the existing default command. From the
+chosen installation's directory, you can always address its environment directly:
+
+```powershell
+.\.venv\Scripts\telecom-agent.exe doctor
+```
+```bash
+./.venv/bin/telecom-agent doctor
+```
+
+Alternatively, use `python -m telecom_agent doctor` with that instance's virtual
+environment selected. Replace `doctor` with `setup`, `web` or another command as
+needed. Changing directories alone does not change which `telecom-agent` PATH resolves.
 
 ---
 
 ## 3. Configuration (LLM, Schools, and Credentials)
 
-The configuration files `config.json`, `agent_config.json`, and `.env` all live in
-the **runtime data directory**. Run `telecom-agent doctor` to see the exact path;
-legacy configuration is also migrated automatically on first run. On Windows,
-the directory is usually `%LOCALAPPDATA%\telecom-agent\telecom-agent`, but the path
-printed by `doctor` is authoritative. You can override it with `TELECOM_AGENT_HOME`.
-Cloning the project into a different directory therefore does not reset accounts
-or language preferences: copies that share a runtime directory reuse its existing
-configuration.
+The files `config.json`, `agent_config.json`, and `.env` live in the **selected
+instance's runtime data directory**, not in its source checkout. Fresh managed
+instances normally use:
 
-> `telecom-agent setup` checks configuration in this order: **LLM → Télécom Paris
+- Linux: `~/.local/share/telecom-agent/instances/<id>`
+- macOS: `~/Library/Application Support/telecom-agent/instances/<id>`
+- Windows: `%LOCALAPPDATA%\telecom-agent\telecom-agent\instances\<id>`
+
+`telecom-agent doctor` is authoritative. Takeover retains the previous data
+directory, which may use an older layout. Explicit `TELECOM_AGENT_HOME` remains
+supported for legacy/custom directories. A new clone follows the decision flow
+in §2.1: an independent instance starts fresh, without automatically migrating
+old settings or credentials; takeover deliberately retains the chosen data.
+
+> After instance selection, `telecom-agent setup` checks **LLM → Télécom Paris
 > campus account and optional mailbox → optional additional schools → Playwright**.
 > Existing settings are preserved. After the primary school step, it asks whether
 > to add other schools; the default is no. This option is still offered if the
@@ -92,8 +142,10 @@ configuration.
 > A mailbox is not required for campus queries. Normal first-time setup
 > automatically initializes a missing school registry (§3.2).
 
-The closing summary reports model settings, campus configuration, browser, and
-mailbox status separately. **Completing the wizard does not mean every feature is
+Passive feature checks and per-service confirmations follow configuration (§9.2).
+A clean first installation suppresses the full feature inventory, not the checks
+or confirmations. When shown, the summary separates model settings, campus configuration, browser, mailbox and
+background status. **Completing the wizard does not mean every feature is
 ready.** Once the local campus settings are complete, you still need to run
 `telecom-agent login`; the actual login result determines whether access works.
 
@@ -202,6 +254,8 @@ use only the primary Télécom Paris mailbox.
 
 Run `telecom-agent web` to open the local configuration page, where you can save
 LLM provider settings, campus accounts, optional mailboxes, and bot settings.
+Use the address it prints: managed instances have their own assigned port, not
+necessarily `7860`. `--port` is an explicit override; do not choose a port already in use.
 The LLM options include the existing DeepSeek, OpenAI, and Anthropic presets,
 as well as custom compatible APIs.
 
@@ -296,6 +350,16 @@ Its tools include `get_ddls` / `get_schedule` / `get_grades` (the data behind th
 three commands above), reminders, email, reading and parsing local assignment
 files, Python execution, web page fetching, and MCP / skill extensions.
 
+For availability questions, the CLI, Web and bots share a capability catalog.
+The assistant can use `check_setup` for an overview and
+`get_capability_details(name="reminders")` for one capability's prerequisites,
+supported clients/channels and limits. These are assistant tools, not shell
+subcommands. Their passive evidence includes the check time and distinguishes
+saved settings, session evidence, task installation/enabling, runtime-path
+ownership, provider acceptance and confirmed delivery. An inaccessible check
+stays unknown. Neither tool connects to providers, installs services or sends a
+test notification; saved configuration alone does not mean a feature is ready.
+
 For Python execution, an interactive terminal displays the full code and asks
 for permission in your selected language. Code runs only after an explicit
 `y` / `yes`, `o` / `oui`, or “是” / “确认”. Pressing Enter, refusing, or running
@@ -329,8 +393,9 @@ Please choose your preferred language:
 Enter 1, 2 or 3 [2]:
 ```
 
-Enter `1`, `2`, or `3` to continue, or press Enter to choose English. Your choice
-is saved, so you do not need to select it each time. The setup wizard, terminal,
+Enter `1`, `2`, or `3` to continue, or press Enter to choose English. This happens
+before instance preflight (§2.1); the preference is saved for the selected instance,
+not written into an old installation when you cancel. The setup wizard, terminal,
 web interface, bots, and proactive messages share this preference. To change it
 permanently, run `telecom-agent web` and choose a language from the sidebar
 dropdown. To change the language for just one command, use:
@@ -376,19 +441,67 @@ install the daemons.
 | Command | Purpose |
 |---|---|
 | `telecom-agent doctor` | Print runtime paths and configuration status (the first step for troubleshooting) |
-| `telecom-agent setup` | Configure the LLM, primary school, optional additional schools and mailboxes, and Playwright through the wizard |
+| `telecom-agent setup` | Select an instance if needed, configure accounts/model/browser, review capabilities and confirm background services individually |
 | `telecom-agent setup --school` / `telecom-agent setup --email` | Targeted school or mailbox setup; see §3.2 |
 | `telecom-agent daily-report` | Generate and send a daily study report to Telegram (`--test` prints only; `--type morning\|noon\|evening`) |
+| `telecom-agent remind-check` | Check reminders once; `--test` previews without sending or consuming state, `--list` shows saved reminder status |
 | `telecom-agent care-check` | Run one proactive-care check based on the user profile and today's deadlines, with Telegram delivery; see scheduling below |
 | `telecom-agent email-watcher` | Continuously monitor the mailbox (z.imt.fr, read-only) and notify via Telegram when new mail arrives (`--once` checks once; see scheduling below) |
-| `telecom-agent install-daemons` | Install background tasks for daily reports, reminders, proactive care, email monitoring, and persistent bots |
-| `telecom-agent web` | Open the local web configuration interface (localhost:7860) |
-| `telecom-agent update` | Run `git pull --ff-only`, then reinstall; stop if the pull fails, without an automatic rebase |
+| `telecom-agent install-daemons` | Request background installation for this instance; use `--services` to select services, subject to platform limits below |
+| `telecom-agent web` | Open the local configuration interface on this instance's assigned port (legacy default: 7860) |
+| `telecom-agent update` | Run `git pull --ff-only`, then reinstall while retaining the instance binding; stop if the pull fails, without automatic rebase |
 | `telecom-agent mcp` | Start the MCP server, exposing get_ddls / get_schedule for other AI agents |
 | `telecom-agent add-mcp-server` / `add-skill` / `list-skills` / `manage-skill` | Add and manage tool and skill extensions |
 
-> **Scheduled daily reports:** Running `telecom-agent install-daemons` once
-> registers three daily tasks: morning at **08:00**, noon at **12:00**, and evening
+### 9.1 Reminder Timing and Delivery
+
+An ordinary reminder's `start` and optional `end` are notification targets, not
+times to subtract 30 minutes from. Times without an offset use Europe/Paris.
+Checks normally run every 60 seconds: an event is eligible from its target time
+through **five minutes late**, inclusive. After longer sleep or downtime, it is
+not sent retrospectively; the saved item remains and `--list` shows a missed
+polling window. The separate unsubmitted-assignment deadline guard still warns
+**before** the deadline, within its default five-minute window.
+
+```bash
+telecom-agent remind-check --test
+telecom-agent remind-check --list
+```
+
+`--test` sends no notifications, opens no submission page and does not consume
+notification state. Normal checks preserve cancellations, isolate instances and
+deduplicate overlapping checks. Failed requests are not recorded as successes
+and may retry only within the late window. Desktop and configured Telegram are
+the scheduled reminder channels; **WeChat scheduled reminders are not connected**.
+
+At least one provider accepting a request prevents repeat attempts for that event;
+it does not prove desktop display or recipient delivery, nor that every channel
+succeeded. A crash between acceptance and saving state can still cause a repeat.
+Native Windows notification display has **not been manually verified**. Do not
+treat a successful task exit as a delivery receipt or a guarantee of an important alert.
+
+### 9.2 Background Services and Takeover Limits
+
+Setup shows passive checks and asks before changing each service. Merely saving
+credentials does not install all services. `install-daemons` is a change command,
+not a status check; for example, `telecom-agent install-daemons --services remind-check`
+requests only reminders. Omitting `--services` requests the eligible default set.
+**Unselected services are not removed or disabled**, including already installed ones.
+
+| Platform/backend | Managed-instance support |
+|---|---|
+| Windows Task Scheduler | Instance-scoped names and explicit runtime paths; takeover requires explicit per-service confirmation before backing up and disabling the selected old task |
+| Linux systemd / macOS launchd | New instance-owned definitions are supported; replacement/takeover of existing tasks is refused with `replacement_unsupported`, leaving them unchanged |
+| Windows psmux | Managed instances are unsupported; do not use it as a takeover fallback |
+
+Windows takeover keeps old task definitions as backups and does not delete the
+old source folder or user data. Permission failures or uncertain ownership block
+replacement. If setup warns of pending old tasks, **keep the old folder** until
+each dependency has been resolved; skipped tasks may still refer to it. Native
+session, login and power conditions can prevent execution even when a definition exists.
+
+> **Scheduled daily reports:** Select the report services to register daily tasks:
+> morning at **08:00**, noon at **12:00**, and evening
 > at **22:00**. Change the evening time with `--daily-report-time HH:MM`. These
 > tasks run according to the **host machine's local time zone**, while dates and
 > today's/tomorrow's schedules in the report **content** use the **Paris time
@@ -397,24 +510,24 @@ install the daemons.
 > Before the daemons are installed, reports can only be triggered manually with
 > `telecom-agent daily-report`.
 
-> **Scheduled proactive care:** Installing the daemons also registers two daily
-> tasks by default: care-morning at **08:00** and care-evening at **22:00**. They
+> **Scheduled proactive care:** The available daily tasks are care-morning at
+> **08:00** and care-evening at **22:00**; select them explicitly in setup. They
 > send proactive-care messages through Telegram based on the user profile
 > (mood, daily routine, and recent events) and today's deadlines. Delivery is
 > Telegram-only; when `telegram_enabled=false`, these tasks are skipped along
-> with the Telegram bot. To avoid daily care messages, use `--services` during
-> installation to select a subset that excludes these two tasks.
+> with the Telegram bot. Excluding these tasks with `--services` avoids new
+> installation; it does not stop any existing tasks.
 
-> **Email monitoring:** Installing the daemons also registers a **persistent**
-> email-watcher service by default. Like the bots, it starts automatically at
-> boot. Every 60 seconds, it logs in to z.imt.fr via **read-only** IMAP to check
+> **Email monitoring:** Select email-watcher to install a **persistent** service.
+> Like the bots, startup depends on platform and user-session conditions.
+> Every 60 seconds, it logs in to z.imt.fr via **read-only** IMAP to check
 > for new mail. New messages trigger a Telegram notification containing the
 > sender, subject, time, and a body preview. It is read-only: it never sends,
 > deletes, or marks mail. It requires `EMAIL_USERNAME/PASSWORD` (or
 > `SCHOOL_TELECOM_PARIS_*`) plus Telegram credentials and is silently skipped
 > if these are missing. It uses Telegram only and is also skipped when
-> `telegram_enabled=false`. To disable it, exclude `email-watcher` with
-> `--services` during installation. **Privacy notice:** Email subjects and body
+> `telegram_enabled=false`. Excluding `email-watcher` with `--services` prevents
+> new installation but leaves an existing service unchanged. **Privacy notice:** Email subjects and body
 > previews become part of your Telegram chat history on third-party servers.
 > Locally, `email_watcher_state.json` stores only numeric UIDs and timestamps,
 > with no email content. Runtime logging prints only one line containing the
@@ -431,14 +544,18 @@ install the daemons.
   with `git pull` to a version that includes the campus setup fix, and reinstalling
   if needed, run `telecom-agent setup`. If the old configuration lacks `schools`,
   the wizard adds the default schools while preserving existing settings such as
-  language. Pulling code or cloning into another directory does not rebuild your
-  runtime configuration. If you explicitly saved an empty list or disabled the
+  language. Updating retains the selected instance; a new clone follows §2.1
+  rather than automatically sharing or resetting old settings. If you explicitly saved an empty list or disabled the
   school, normal setup will not automatically re-enable it. Run
   `telecom-agent setup --school`, select Télécom Paris, and follow the prompts.
   Do not copy an example file over your configuration or delete old configuration
   as a way to "reinstall".
 - **Adding a mailbox or changing a campus account later:** Use the targeted
   commands in §3.2; there is no need to repeat model configuration.
+- **The wrong copy responds, or a reminder is missing:** Run `doctor` through the
+  intended installation's `.venv` (§2.1), then ask for `check_setup` and reminder
+  capability details. Compare data paths and task ownership; check the five-minute
+  late window (§9.1). A saved reminder or accepted request is not proof of receipt.
 - **`ddl` returns no results or asks you to log in:** The Moodle token has probably
   expired or was not captured during the previous login. Rerun
   `telecom-agent login --school telecom-paris` and check for the message confirming
@@ -473,11 +590,15 @@ install the daemons.
 - **Disconnected, with files retained:** Feishu / QQ bots, news_aggregator, the
   Overleaf client, the old Canvas assignment assistant, and news/Shuiyuan watchers.
   The SJTU thesis templates are retained unchanged under the existing rules.
-- **Still active:** email-watcher, daily reports, reminders, and proactive care,
-  with notifications adapted for Telegram.
+- **Available when configured/enabled:** email-watcher, daily reports, reminders,
+  and proactive care. Scheduled reminders support desktop/Telegram, not WeChat.
+- **Platform limits:** See §9.2. New systemd/launchd definitions are supported,
+  but existing-task takeover is refused; managed psmux is unsupported.
 - **Verification scope:** Automated tests cover configuration and campus interface
   contracts. End-to-end use with real accounts, web browser interactions, and bot
   delivery after this stabilization work still require separate acceptance checks.
+  Native Windows notification display has not been manually verified; provider
+  acceptance and successful task exits are not delivery confirmation.
 - **CI is configured:** The repository has a pytest workflow for Linux with
   Python 3.11 and 3.13. Remote run results and Windows coverage still need to be
   checked.

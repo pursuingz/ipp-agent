@@ -358,6 +358,12 @@ _launchd_state   = _daemon_state
 def _maybe_install_background_services(args: argparse.Namespace, status: dict) -> bool:
     if args.skip_launchd:
         return False
+    from telecom_agent.instances import runtime_instance
+    instance = runtime_instance()
+    if instance:
+        from telecom_agent.setup_features import configure_services
+        configure_services(instance, args)
+        return False
 
     ready = _ready_for_daemons(status)
     if not ready:
@@ -893,6 +899,12 @@ class SetupConversation:
     def finish(self) -> int:
         from telecom_agent.campus.setup_flow import later_configuration
 
+        from telecom_agent.instances import runtime_instance, update_instance
+        instance = runtime_instance()
+        if instance:
+            import os
+            update_instance(instance, setup_completed=True, setup_session=os.environ.get("TELECOM_AGENT_SETUP_SESSION", ""))
+
         _maybe_create_skeleton_config()
         status = _doctor_status()
         chromium_status = _check_playwright_chromium()
@@ -970,6 +982,12 @@ class SetupConversation:
         chromium_status = _check_playwright_chromium()
         _print_check(t("setup.playwright.browser"), bool(chromium_status["ok"]), str(chromium_status["detail"]))
 
+        from telecom_agent.instances import runtime_instance
+        instance = runtime_instance()
+        if instance:
+            from telecom_agent.setup_features import show_feature_checks
+            show_feature_checks(instance, say=self.say)
+
         initial_agent_save = _apply_agent_config_updates(_cli_agent_updates(self.args))
         if initial_agent_save:
             self.say(t("setup.llm.saved_cli", model=initial_agent_save["model"], url=initial_agent_save["base_url"]))
@@ -990,6 +1008,11 @@ class SetupConversation:
             chromium_status = _check_playwright_chromium()
             status = _doctor_status()
 
+        if instance:
+            from telecom_agent.setup_features import configure_services
+            if not configure_services(instance, self.args, read=lambda message: input(message), say=self.say):
+                self.quit_setup()
+                return self.exit_code
         return self.finish()
 
 
@@ -1039,70 +1062,5 @@ def run_setup_wizard(args: argparse.Namespace) -> int:
 
 
 def register_setup_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser], parse_hhmm) -> None:
-    parser = subparsers.add_parser(
-        "setup",
-        help=t("setup.cli.description"),
-    )
-    parser.add_argument("--yes", dest="assume_yes", action="store_true", help=t("setup.cli.yes"))
-    parser.add_argument("--school", nargs="?", const="", default=None, help=t("onboarding.cli.school"))
-    parser.add_argument("--email", action="store_true", help=t("onboarding.cli.email"))
-    parser.add_argument(
-        "--skip-playwright-install",
-        action="store_true",
-        help=t("setup.cli.skip_playwright"),
-    )
-    parser.add_argument(
-        "--skip-credential-prompts",
-        action="store_true",
-        help=t("setup.cli.skip_credentials"),
-    )
-    parser.add_argument(
-        "--skip-launchd",
-        action="store_true",
-        help=t("setup.cli.skip_launchd"),
-    )
-    parser.add_argument(
-        "--write-daemons-only",
-        action="store_true",
-        help=t("setup.cli.write_only"),
-    )
-    parser.add_argument(
-        "--output-dir",
-        default=None,
-        help=t("setup.cli.output_dir"),
-    )
-    parser.add_argument(
-        "--python-executable",
-        default=sys.executable,
-        help=t("setup.cli.python"),
-    )
-    parser.add_argument(
-        "--services",
-        nargs="+",
-        choices=available_service_names(),
-        help=t("setup.cli.services"),
-    )
-    parser.add_argument(
-        "--daily-report-time",
-        type=parse_hhmm,
-        default=(22, 0),
-        help=t("setup.cli.report_time"),
-    )
-    parser.add_argument(
-        "--remind-interval",
-        type=int,
-        default=60,
-        help=t("setup.cli.remind_interval"),
-    )
-    parser.add_argument(
-        "--telegram-throttle",
-        type=int,
-        default=10,
-        help=t("setup.cli.telegram_throttle"),
-    )
-    parser.add_argument("--school-username", default="", help=t("setup.cli.school_username"))
-    parser.add_argument("--email-username", default="", help=t("setup.cli.email_username"))
-    parser.add_argument("--llm-base-url", default="", help=t("setup.cli.llm_url"))
-    parser.add_argument("--llm-api-key", default="", help=t("setup.cli.llm_key"))
-    parser.add_argument("--llm-model", default="", help=t("setup.cli.llm_model"))
-    parser.set_defaults(func=run_setup_wizard)
+    from telecom_agent.cli_options import register_setup_parser as register
+    register(subparsers, parse_hhmm)

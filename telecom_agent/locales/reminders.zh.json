@@ -1,0 +1,10 @@
+{
+  "reminders.check_busy": "此实例已有提醒检查正在运行，本轮跳过。",
+  "reminders.check_failed": "提醒检查已停止：通知状态不可读取或保存失败（{error}）。",
+  "reminders.request_failed": "通知请求失败（{error}），未记录成功。",
+  "reminders.not_accepted": "没有渠道确认接受请求；仅在迟到五分钟以内允许重试。",
+  "reminders.telegram_rejected": "Telegram 未接受通知请求。",
+  "reminders.telegram_accepted": "Telegram 已接受请求，但未确认收件人已收到。",
+  "reminders.missed_window": "已错过补发窗口",
+  "reminders.test_done": "[TEST] 检查完成，未发送通知，提醒状态保持不变。"
+}

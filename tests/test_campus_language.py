@@ -54,7 +54,12 @@ def test_aggregation_summaries_preserve_details_and_continue(monkeypatch, capsys
     monkeypatch.setattr(module, fetch, Mock(side_effect=[error("Original API 502"), [original]]))
     assert getattr(module, collect)([school, replace(school, id="second")]) == [original]
     output = capsys.readouterr().out
-    assert summary in output and "test-school" in output and "Original API 502" in output
+    assert summary in output and "test-school" in output
+    if module is ddl:
+        assert "moodle_ws_error" in output
+        assert "Original API 502" not in output
+    else:
+        assert "Original API 502" in output
 
 
 @pytest.mark.parametrize("lang,summary", [("en", "Moodle request failed"), ("fr", "Échec de la requête Moodle"), ("zh", "Moodle 请求失败")])

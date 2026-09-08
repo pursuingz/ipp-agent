@@ -10,8 +10,8 @@ de Télécom Paris / IP Paris. Il regroupe, pour plusieurs établissements, les
 et propose un **assistant conversationnel fondé sur un LLM** capable d'utiliser
 ces fonctions, ainsi que des bots Telegram et WeChat.
 
-> Version concernée : version intégrant la mise à jour de l'assistant de configuration
-> des comptes de campus (2026-09-06). Toutes les commandes commencent par `telecom-agent`.
+> Version concernée : mise à jour des instances et de l'état des capacités (2026-09-08).
+> Utilisez `telecom-agent` depuis l'environnement de l'instance sélectionnée (§2.1).
 
 ---
 
@@ -63,6 +63,7 @@ Installation manuelle :
 python -m venv .venv
 # Windows : .venv\Scripts\activate    macOS/Linux : source .venv/bin/activate
 pip install -e .
+python -m telecom_agent setup
 ```
 
 La connexion nécessite **Playwright + Chromium** pour automatiser le navigateur.
@@ -71,23 +72,74 @@ Si le script ne les a pas installés, ajoutez-les manuellement :
 pip install playwright && python -m playwright install chromium
 ```
 
-Après l'installation, `telecom-agent doctor` permet à tout moment de consulter
+Après avoir terminé la configuration, `telecom-agent doctor` permet de consulter
 les chemins des données d'exécution et l'état de la configuration.
+
+### 2.1 Choisir une installation et une instance
+
+Pour une installation non rattachée, la configuration interactive demande la langue
+**avant** la vérification locale en lecture seule. Si celle-ci conclut avec certitude
+à l'absence d'instance existante, la configuration continue sans rapport d'inventaire,
+menu de conflit ni inventaire complet des fonctions. Les vérifications restent
+actives, ainsi que la confirmation de chaque modification de service. Sinon, quatre choix sont proposés :
+
+| Choix | Effet |
+|---|---|
+| Utiliser l'ancienne installation | Garder son point d'entrée et terminer la configuration ici |
+| Reprendre en conservant les données | Rattacher cette installation à l'ancienne instance et conserver son répertoire de données |
+| Créer une instance indépendante | Repartir de paramètres vierges, avec un répertoire de données, des noms de tâches et un port Web séparés |
+| Quitter | Ne pas modifier les installations existantes |
+
+La recherche couvre des emplacements et tâches locaux connus, pas tous les clones
+du disque. Une vérification incomplète, une configuration endommagée ou un refus
+d'accès ne constituent pas un résultat vide ; les tâches inconnues ne sont pas
+remplacées automatiquement. Annuler la vérification ne modifie ni les identifiants,
+ni les tâches, ni le PATH existants. Les fichiers téléchargés ne sont pas supprimés.
+
+Le fichier `.telecom-instance.json` de chaque installation enregistre son rattachement,
+sans identifiants ; ne le commitez pas. Une installation déjà rattachée continue avec
+son instance sans répéter le menu. Une instance indépendante n'importe pas les
+identifiants d'un ancien dépôt ou de l'environnement hérité. Cette séparation ne rend
+pas sûr l'usage simultané du même compte/jeton de bot par deux instances.
+
+**Commande par défaut** : l'installateur ne peut proposer de modifier le PATH qu'après
+la réussite de la configuration pendant cette session de l'installateur et votre
+consentement explicite, pour une première
+installation sans ancienne instance ou une reprise. Une configuration terminée
+auparavant n'autorise pas une exécution ultérieure de l'installateur. Une instance indépendante ne
+remplace jamais le point d'entrée par défaut. Depuis le répertoire choisi :
+
+```powershell
+.\.venv\Scripts\telecom-agent.exe doctor
+```
+```bash
+./.venv/bin/telecom-agent doctor
+```
+
+Vous pouvez aussi utiliser `python -m telecom_agent doctor` dans l'environnement
+virtuel sélectionné pour cette instance. Remplacez `doctor` par `setup`, `web` ou
+une autre commande. Changer de répertoire ne change pas la résolution de `telecom-agent` par le PATH.
 
 ---
 
 ## 3. Configuration : LLM, établissements et identifiants
 
 Les fichiers `config.json`, `agent_config.json` et `.env` se trouvent dans le
-**répertoire des données d'exécution**. La commande `telecom-agent doctor` en affiche
-le chemin exact ; les anciennes configurations sont également migrées automatiquement
-au premier lancement. Sous Windows, ce répertoire est généralement
-`%LOCALAPPDATA%\telecom-agent\telecom-agent`, mais le chemin affiché par `doctor` fait foi.
-La variable `TELECOM_AGENT_HOME` permet de le définir explicitement. Cloner à nouveau
-le projet dans un autre répertoire ne réinitialise donc ni les comptes ni la langue :
-les copies qui partagent le même répertoire de données réutilisent la configuration existante.
+**répertoire de données de l'instance sélectionnée**, hors de son dépôt source.
+Les nouvelles instances gérées utilisent normalement :
 
-> `telecom-agent setup` vérifie la configuration dans l'ordre suivant : **LLM → compte
+- Linux : `~/.local/share/telecom-agent/instances/<id>`
+- macOS : `~/Library/Application Support/telecom-agent/instances/<id>`
+- Windows : `%LOCALAPPDATA%\telecom-agent\telecom-agent\instances\<id>`
+
+Le chemin affiché par `telecom-agent doctor` fait foi. Une reprise conserve l'ancien
+répertoire, qui peut suivre une organisation antérieure. L'usage explicite de
+`TELECOM_AGENT_HOME` reste compatible avec les répertoires anciens ou personnalisés.
+Un nouveau clone suit le choix du §2.1 : l'instance indépendante repart de zéro,
+sans migration automatique des anciens paramètres ou identifiants ; la reprise
+conserve délibérément les données choisies.
+
+> Après le choix de l'instance, `telecom-agent setup` vérifie **LLM → compte
 > Télécom Paris et boîte mail facultative → ajout facultatif d'autres établissements
 > → Playwright**. Les paramètres existants sont conservés. Après l'étape consacrée
 > à l'établissement principal, l'assistant propose d'en ajouter d'autres ; par défaut,
@@ -96,8 +148,11 @@ les copies qui partagent le même répertoire de données réutilisent la config
 > un prérequis pour consulter les données du campus. Lors d'une première configuration
 > standard, le registre des établissements est initialisé automatiquement s'il manque (§3.2).
 
-Le récapitulatif final distingue les paramètres du modèle, la configuration du campus,
-le navigateur et la messagerie. **Terminer l'assistant ne signifie pas que toutes les
+Des vérifications passives et des confirmations par service suivent la configuration (§9.2).
+Une première installation sans ancienne instance masque l'inventaire complet des
+fonctions, pas les vérifications ni les confirmations. Lorsqu'il est affiché,
+le récapitulatif distingue le modèle, le campus, le navigateur, la messagerie et
+l'arrière-plan. **Terminer l'assistant ne signifie pas que toutes les
 fonctions sont prêtes.** Même lorsque les paramètres locaux du campus sont complets,
 il faut encore exécuter `telecom-agent login` : seul le résultat de cette connexion
 permet de confirmer l'accès réel.
@@ -214,6 +269,10 @@ la boîte principale de Télécom Paris.
 
 ### 3.4 Configuration Web
 
+`telecom-agent web` utilise le port attribué à l'instance, pas nécessairement `7860`.
+Consultez l'adresse affichée au démarrage. `--port` permet un choix explicite ;
+ne choisissez pas un port déjà occupé.
+
 Exécutez `telecom-agent web` pour ouvrir la page de configuration locale. Elle permet
 d'enregistrer le fournisseur LLM, les comptes des établissements, les boîtes mail
 facultatives et les paramètres des bots. Les préréglages DeepSeek, OpenAI et Anthropic
@@ -305,6 +364,17 @@ dont les résultats n'ont pas encore été publiés.
 
 ## 6. Dialoguer avec l'assistant
 
+La CLI, le Web et les bots partagent un catalogue de capacités. L'assistant peut
+utiliser `check_setup` pour une vue d'ensemble ou
+`get_capability_details(name="reminders")` pour les prérequis, interfaces, canaux
+et limites d'une capacité. Ce sont des outils de l'assistant, pas des sous-commandes
+shell. Les éléments passifs portent une date de vérification et distinguent les
+paramètres enregistrés, les sessions, l'installation/activation des tâches, les
+chemins d'exécution, l'acceptation par un service et la réception confirmée.
+Une vérification impossible reste inconnue. Ces outils ne contactent pas les
+fournisseurs, n'installent rien et n'envoient aucune notification de test ; une
+configuration enregistrée ne suffit pas à déclarer une fonction prête.
+
 ```bash
 telecom-agent          # Ouvre la conversation par défaut ; équivaut à telecom-agent chat
 ```
@@ -337,6 +407,10 @@ Python. Ce point reste à compléter : une consigne conversationnelle ne doit pa
 ---
 
 ## 7. Changer de langue : en / fr / zh
+
+Le premier choix de langue précède la vérification des instances (§2.1). La préférence
+est enregistrée pour l'instance sélectionnée ; annuler la vérification ne l'écrit pas
+dans l'ancienne installation.
 
 Au premier lancement de la configuration interactive, le choix de la langue est
 demandé en anglais :
@@ -403,19 +477,70 @@ Pour les maintenir actifs en arrière-plan, installez les services avec
 | Commande | Fonction |
 |---|---|
 | `telecom-agent doctor` | Afficher les chemins des données d'exécution et l'état de la configuration ; premier réflexe en cas de problème |
-| `telecom-agent setup` | Assistant de configuration du LLM, de l'établissement principal, des établissements et boîtes mail supplémentaires facultatifs, et de Playwright |
+| `telecom-agent setup` | Choisir une instance si nécessaire, configurer comptes/modèle/navigateur, consulter les capacités et confirmer chaque service d'arrière-plan |
 | `telecom-agent setup --school` / `telecom-agent setup --email` | Configurer un établissement ou une boîte mail de façon ciblée ; voir §3.2 |
 | `telecom-agent daily-report` | Générer et envoyer sur Telegram un bilan quotidien des études (`--test` l'affiche seulement ; `--type morning\|noon\|evening`) |
+| `telecom-agent remind-check` | Vérifier les rappels une fois ; `--test` prévisualise sans envoi ni consommation d'état, `--list` affiche l'état des rappels enregistrés |
 | `telecom-agent care-check` | Effectuer une vérification d'accompagnement proactif selon le profil utilisateur et les échéances du jour, avec envoi sur Telegram ; programmation ci-dessous |
 | `telecom-agent email-watcher` | Surveiller en continu la boîte mail (z.imt.fr, en lecture seule) et signaler les nouveaux e-mails sur Telegram (`--once` effectue une seule vérification ; programmation ci-dessous) |
-| `telecom-agent install-daemons` | Installer les tâches et services d'arrière-plan : bilans, rappels, accompagnement proactif, surveillance des e-mails et bots permanents |
-| `telecom-agent web` | Interface Web locale de configuration (localhost:7860) |
-| `telecom-agent update` | Exécuter `git pull --ff-only`, puis réinstaller ; s'arrêter si la récupération échoue, sans rebase automatique |
+| `telecom-agent install-daemons` | Demander l'installation de services pour cette instance, sélectionnés avec `--services`, selon les limites de plateforme ci-dessous |
+| `telecom-agent web` | Interface locale sur le port de l'instance ; ancien port par défaut : 7860 |
+| `telecom-agent update` | Exécuter `git pull --ff-only`, puis réinstaller en conservant le rattachement ; s'arrêter si la récupération échoue, sans rebase automatique |
 | `telecom-agent mcp` | Démarrer le serveur MCP, qui expose get_ddls / get_schedule à d'autres agents IA |
 | `telecom-agent add-mcp-server` / `add-skill` / `list-skills` / `manage-skill` | Ajouter et gérer des outils et des compétences |
 
-> **Bilans programmés** : exécuter une fois `telecom-agent install-daemons` enregistre
-> trois tâches quotidiennes : morning à **08:00**, noon à **12:00** et evening à
+### 9.1 Horaire des rappels et réception
+
+Le `start` et l'éventuel `end` d'un rappel personnel sont les heures de notification,
+sans avance de 30 minutes. Une heure sans décalage explicite utilise Europe/Paris.
+La vérification a normalement lieu toutes les 60 secondes : un rappel peut partir
+à l'heure prévue et jusqu'à **cinq minutes de retard incluses**. Après une veille
+ou un arrêt plus long, il n'est pas envoyé rétrospectivement ; il reste enregistré
+et `--list` signale le délai dépassé. L'alerte distincte de devoir non rendu reste
+déclenchée **avant** l'échéance, dans une fenêtre de cinq minutes par défaut.
+
+```bash
+telecom-agent remind-check --test
+telecom-agent remind-check --list
+```
+
+`--test` n'envoie aucune notification, n'ouvre aucune page de rendu et ne consomme
+pas l'état des notifications. Les vérifications normales respectent les annulations,
+isolent les instances et évitent les doublons entre vérifications simultanées.
+Un échec n'est pas enregistré comme un succès ; un nouvel essai n'est possible que
+dans la fenêtre de retard. Les canaux sont le bureau et Telegram lorsqu'il est
+configuré ; **les rappels programmés WeChat ne sont pas raccordés**.
+
+L'acceptation par au moins un service empêche de répéter cet événement ; elle ne
+prouve ni l'affichage, ni la réception, ni le succès de tous les canaux. Un arrêt
+brutal entre l'acceptation et l'enregistrement de l'état peut encore créer un doublon.
+L'affichage natif Windows **n'a pas été vérifié manuellement**. Une tâche terminée
+avec succès n'est ni un accusé de réception ni une garantie pour une alerte importante.
+
+### 9.2 Services d'arrière-plan et limites de reprise
+
+L'assistant présente des vérifications passives et demande confirmation pour chaque
+service. Enregistrer des identifiants n'installe pas tous les services.
+`install-daemons` est une commande de modification, pas une vérification d'état :
+`telecom-agent install-daemons --services remind-check` demande seulement les rappels.
+Sans `--services`, l'ensemble par défaut éligible est demandé.
+**Les services non sélectionnés ne sont ni supprimés ni désactivés**, même s'ils existent déjà.
+
+| Plateforme/backend | Prise en charge des instances gérées |
+|---|---|
+| Planificateur de tâches Windows | Noms propres à l'instance et chemins explicites ; confirmation par service avant sauvegarde et désactivation de l'ancienne tâche sélectionnée |
+| Linux systemd / macOS launchd | Nouvelles définitions propres aux instances prises en charge ; remplacement/reprise de tâches existantes refusé avec `replacement_unsupported`, sans les modifier |
+| Windows psmux | Instances gérées non prises en charge ; ne pas l'utiliser comme solution de reprise |
+
+La reprise Windows conserve les sauvegardes des anciennes définitions et ne supprime
+ni l'ancien dossier source ni les données. Un refus d'accès ou une propriété incertaine
+bloquent le remplacement. Si l'assistant signale des tâches encore à traiter,
+**gardez l'ancien dossier** jusqu'à résolution de leurs dépendances : une tâche ignorée
+peut encore l'utiliser. Les conditions de session, de connexion et d'alimentation
+peuvent empêcher l'exécution malgré la présence d'une définition.
+
+> **Bilans programmés** : sélectionnez les services de bilan pour enregistrer les
+> tâches quotidiennes : morning à **08:00**, noon à **12:00** et evening à
 > **22:00**. L'heure de evening peut être modifiée avec `--daily-report-time HH:MM`.
 > Ces horaires suivent le **fuseau horaire local de la machine d'exécution**, tandis
 > que les dates et les emplois du temps d'aujourd'hui et de demain figurant dans
@@ -425,26 +550,26 @@ Pour les maintenir actifs en arrière-plan, installez les services avec
 > Avant l'installation des services, seul un appel manuel à `telecom-agent daily-report`
 > permet de déclencher un bilan.
 
-> **Accompagnement proactif programmé** : l'installation des services enregistre aussi,
-> par défaut, deux tâches quotidiennes : care-morning à **08:00** et care-evening à
+> **Accompagnement proactif programmé** : sélectionnez explicitement dans l'assistant
+> les tâches quotidiennes care-morning à **08:00** et care-evening à
 > **22:00**. Elles envoient sur Telegram des messages d'accompagnement fondés sur le
 > profil utilisateur (humeur, rythme de vie et événements récents) et les échéances
 > du jour. Ces messages passent exclusivement par Telegram. Avec
 > `telegram_enabled=false`, ces tâches sont ignorées, comme le bot Telegram.
-> Pour ne pas recevoir ces messages tous les jours, utilisez `--services` lors de
-> l'installation afin de sélectionner un sous-ensemble excluant ces deux tâches.
+> Exclure ces tâches avec `--services` évite leur nouvelle installation, mais
+> n'arrête pas les tâches existantes.
 
-> **Surveillance des e-mails** : l'installation des services enregistre également,
-> par défaut, un service **permanent** nommé email-watcher, lancé au démarrage comme
-> les bots. Toutes les 60 secondes, il se connecte à z.imt.fr en IMAP **en lecture
+> **Surveillance des e-mails** : sélectionnez email-watcher pour installer ce service
+> **permanent**. Comme pour les bots, le démarrage dépend de la plateforme et de la
+> session utilisateur. Toutes les 60 secondes, il se connecte à z.imt.fr en IMAP **en lecture
 > seule** pour rechercher les nouveaux e-mails, puis transmet sur Telegram
 > l'expéditeur, l'objet, l'heure et un aperçu du corps du message. Il ne fait que lire :
 > il n'envoie, ne supprime et ne marque jamais de message. Les identifiants
 > `EMAIL_USERNAME/PASSWORD` (ou `SCHOOL_TELECOM_PARIS_*`) et ceux de Telegram sont
 > nécessaires ; s'ils manquent, la surveillance est ignorée silencieusement.
 > Elle utilise uniquement Telegram et est également ignorée avec
-> `telegram_enabled=false`. Pour ne pas l'installer, excluez `email-watcher` avec
-> `--services`. **Confidentialité** : l'objet et l'aperçu du corps des e-mails sont
+> `telegram_enabled=false`. Exclure `email-watcher` avec `--services` évite une nouvelle
+> installation, sans modifier un service existant. **Confidentialité** : l'objet et l'aperçu du corps des e-mails sont
 > ajoutés à l'historique de conversation Telegram, sur des serveurs tiers.
 > Localement, le fichier d'état `email_watcher_state.json` ne contient que des UID
 > numériques et des horodatages, sans contenu d'e-mail. Le programme écrit avec
@@ -462,14 +587,19 @@ Pour les maintenir actifs en arrière-plan, installez les services avec
   de l'assistant de configuration du campus, puis une réinstallation si nécessaire,
   exécutez `telecom-agent setup`. Si l'ancienne configuration ne contient pas `schools`,
   l'assistant ajoute les établissements par défaut en conservant la langue et les
-  autres paramètres. Récupérer le code ou cloner le projet ailleurs ne recrée pas
-  la configuration d'exécution. Si vous aviez explicitement enregistré une liste
+  autres paramètres. Une mise à jour conserve l'instance sélectionnée ; un nouveau
+  clone suit le choix du §2.1, sans partager ni réinitialiser automatiquement les
+  anciens paramètres. Si vous aviez explicitement enregistré une liste
   vide ou désactivé des établissements, l'assistant standard ne les réactive pas
   automatiquement : lancez `telecom-agent setup --school`, choisissez Télécom Paris
   et suivez les indications. Ne remplacez pas votre configuration par le fichier
   d'exemple et ne supprimez pas l'ancienne configuration pour « réinstaller ».
 - **Ajouter une boîte mail ou modifier un compte de campus après la configuration** :
   utilisez les commandes ciblées du §3.2, sans reprendre la configuration du modèle.
+- **La mauvaise copie répond ou un rappel manque** : lancez `doctor` depuis le
+  `.venv` de l'installation voulue (§2.1), puis demandez `check_setup` et les détails
+  de la capacité de rappel. Comparez les chemins, la propriété des tâches et la
+  fenêtre de cinq minutes (§9.1). Un rappel enregistré ou accepté n'est pas une preuve de réception.
 - **`ddl` ne renvoie rien ou demande une connexion** : le jeton Moodle a probablement
   expiré ou n'a pas été récupéré lors de la dernière connexion. Relancez
   `telecom-agent login --school telecom-paris` et vérifiez le message indiquant
@@ -507,12 +637,16 @@ Pour les maintenir actifs en arrière-plan, installez les services avec
   client Overleaf, ancien assistant de devoirs Canvas et surveillance des actualités
   et de Shuiyuan. Le modèle de thèse SJTU est conservé tel quel, conformément
   aux règles existantes.
-- **Toujours actifs** : email-watcher, bilans quotidiens, rappels et accompagnement
-  proactif, avec envoi adapté à Telegram.
+- **Disponibles une fois configurés/activés** : email-watcher, bilans quotidiens,
+  rappels et accompagnement proactif. Rappels programmés sur bureau/Telegram, pas WeChat.
+- **Limites de plateforme** : voir §9.2. Nouvelles définitions systemd/launchd prises
+  en charge, mais reprise de tâches existantes refusée ; instances gérées non prises en charge par psmux.
 - **Étendue des vérifications** : les tests automatisés couvrent la configuration
   et les contrats des interfaces du campus. Après cette phase de stabilisation,
   le parcours complet avec un compte réel, les interactions dans un navigateur Web
   et la livraison des messages par les bots doivent encore être validés séparément.
+  L'affichage natif des notifications Windows n'a pas été vérifié manuellement ;
+  l'acceptation par un service ou le succès d'une tâche ne confirme pas la réception.
 - **CI existante** : le dépôt contient un workflow pytest sous Linux avec Python
   3.11 et 3.13 ; les résultats des exécutions distantes et la couverture Windows
   restent à vérifier.

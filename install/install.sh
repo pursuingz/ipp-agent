@@ -77,6 +77,13 @@ PY
 VENV_DIR="$PROJECT_DIR/.venv"
 VENV_PY="$VENV_DIR/bin/python"
 
+if [[ $RUN_SETUP -eq 1 ]]; then
+  PREFLIGHT_EXIT=0
+  "$PYTHON_CMD" -c "import sys; sys.path.insert(0, sys.argv[1]); from telecom_agent.bootstrap import main; raise SystemExit(main(['--prepare-install']))" "$PROJECT_DIR" || PREFLIGHT_EXIT=$?
+  [[ $PREFLIGHT_EXIT -eq 20 ]] && exit 0
+  [[ $PREFLIGHT_EXIT -eq 0 ]] || fail "Installation preflight stopped. Existing installations were not replaced."
+fi
+
 if [[ $FORCE_RECREATE_VENV -eq 1 && -d "$VENV_DIR" ]]; then
   log "Recreating virtual environment as requested: $VENV_DIR"
   rm -rf "$VENV_DIR"
@@ -105,11 +112,11 @@ fi
 
 # ── Add .venv/bin to PATH (written into the shell rc file) ───────────────────
 VENV_BIN="$VENV_DIR/bin"
-EXPORT_LINE="export PATH=\"$VENV_BIN:\$PATH\"  # telecom-agent"
+printf -v EXPORT_LINE 'export PATH=%q:$PATH  # telecom-agent' "$VENV_BIN"
 
 add_to_shell_rc() {
   local rc="$1"
-  if [[ -f "$rc" ]] && grep -qF "telecom-agent" "$rc" 2>/dev/null; then
+  if [[ -f "$rc" ]] && grep -qF "$EXPORT_LINE" "$rc" 2>/dev/null; then
     log "PATH entry already present in $rc, skipping"
     return
   fi
@@ -117,28 +124,28 @@ add_to_shell_rc() {
   log "Added .venv/bin to PATH -> $rc"
 }
 
-ADDED_TO_RC=0
-if [[ -f "$HOME/.zshrc" ]]; then
-  add_to_shell_rc "$HOME/.zshrc"
-  ADDED_TO_RC=1
-fi
-if [[ -f "$HOME/.bash_profile" ]]; then
-  add_to_shell_rc "$HOME/.bash_profile"
-  ADDED_TO_RC=1
-elif [[ -f "$HOME/.bashrc" ]]; then
-  add_to_shell_rc "$HOME/.bashrc"
-  ADDED_TO_RC=1
-fi
-if [[ $ADDED_TO_RC -eq 0 ]]; then
-  log "No ~/.zshrc / ~/.bash_profile found. Add the following line to your shell rc file manually:"
-  echo "  $EXPORT_LINE"
-fi
-
 if [[ $RUN_SETUP -eq 1 ]]; then
   log "Launching telecom-agent setup"
   SETUP_EXIT=0
+  PATH_ARGS=()
+  TELECOM_AGENT_SETUP_SESSION="$("$VENV_PY" -c 'import uuid; print(uuid.uuid4().hex)')"
+  export TELECOM_AGENT_SETUP_SESSION
   "$VENV_BIN/telecom-agent" setup || SETUP_EXIT=$?
-  "$VENV_PY" -m telecom_agent.install_messages --platform unix --python "$VENV_PY" --setup-exit "$SETUP_EXIT"
+  if [[ $SETUP_EXIT -eq 0 ]] && "$VENV_PY" -c "from telecom_agent.bootstrap import confirm_default_launch; raise SystemExit(0 if confirm_default_launch() else 20)"; then
+    if [[ -f "$HOME/.zshrc" ]]; then
+      add_to_shell_rc "$HOME/.zshrc"
+      PATH_ARGS=(--path-configured)
+    elif [[ -f "$HOME/.bash_profile" ]]; then
+      add_to_shell_rc "$HOME/.bash_profile"
+      PATH_ARGS=(--path-configured)
+    elif [[ -f "$HOME/.bashrc" ]]; then
+      add_to_shell_rc "$HOME/.bashrc"
+      PATH_ARGS=(--path-configured)
+    else
+      log "No shell rc file found. Launch with $VENV_BIN/telecom-agent."
+    fi
+  fi
+  "$VENV_PY" -m telecom_agent.install_messages --platform unix --python "$VENV_PY" --setup-exit "$SETUP_EXIT" "${PATH_ARGS[@]}"
   exit "$SETUP_EXIT"
 fi
 

@@ -33,16 +33,34 @@ def test_setup_help_exposes_telecom_credentials_not_canvas():
 
 
 def test_check_setup_does_not_advertise_canvas(monkeypatch, tmp_path):
+    from telecom_agent import config, instances, paths, scheduler
+
     config_path = tmp_path / "config.json"
-    monkeypatch.setattr(tools, "CONFIG_PATH", config_path)
-    monkeypatch.setattr(chat_loop_module, "load_agent_config", lambda: {
+    monkeypatch.setattr(paths, "CONFIG_PATH", config_path)
+    monkeypatch.setattr(paths, "AGENT_CONFIG_PATH", tmp_path / "agent_config.json")
+    monkeypatch.setattr(paths, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config.ConfigStore, "_instance", None)
+    monkeypatch.setattr(config, "_load_env", lambda: None)
+    monkeypatch.setattr(instances, "runtime_instance", lambda: None)
+    monkeypatch.setattr(scheduler, "daemon_status", lambda **kwargs: {"complete": False, "services": []})
+    paths.atomic_write_json(paths.AGENT_CONFIG_PATH, {
         "api_key": "key", "model": "model", "base_url": "https://api.example"
     })
-    monkeypatch.setattr(tools, "_campus_setup_status", lambda: {"telecom-paris": {"ready": True}})
 
     result = tools.tool_check_setup()
 
-    assert set(result) == {"agent", "campus", "config_file_exists"}
+    assert set(result) == {"agent", "campus", "config_file_exists", "checked_at", "evidence"}
+    assert result["agent"]["configured"] is True
+    assert result["agent"]["base_url"] == "https://api.example"
+    assert result["agent"]["model"] == "model"
+    assert result["agent"]["verified"] is None
+    assert result["campus"] == {}
+    assert result["config_file_exists"] is False
+    assert result["checked_at"] == result["evidence"]["checked_at"]
+    assert result["evidence"]["check_mode"] == "passive"
+    assert result["evidence"]["complete"] is False
+    assert result["evidence"]["capabilities"]["canvas_homework"]["support"] == "deferred"
+    assert result["evidence"]["capabilities"]["legacy_sjtu"]["support"] == "disconnected"
     assert "canvas" not in result
 
 

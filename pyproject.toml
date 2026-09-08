@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
 [project.scripts]
-telecom-agent = "telecom_agent.cli:main"
+telecom-agent = "telecom_agent.bootstrap:main"
 
 [tool.setuptools]
 py-modules = [

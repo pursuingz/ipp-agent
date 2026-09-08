@@ -75,8 +75,20 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "check_setup",
-            "description": "Check the configured LLM and passive Telecom/IP Paris campus session status. Call once at conversation startup.",
+            "description": "Read saved LLM/campus settings and passive capability evidence, including instance-owned background tasks and notification readiness. Call once at startup or for availability questions. Configuration/session presence is not live verification or delivery; unknown checks remain unknown.",
             "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_capability_details",
+            "description": "Read one exact packaged capability and its passive status, prerequisites, supported clients/channels and limitations. No network, installation, credential validation or notification is performed. Unknown names return catalog IDs; use these facts for availability questions.",
+            "parameters": {
+                "type": "object",
+                "properties": {"name": {"type": "string", "description": "Exact capability ID from the shared catalog, e.g. reminders, telegram, python, mcp_server or campus_login."}},
+                "required": ["name"],
+            },
         },
     },
     {
@@ -1058,27 +1070,25 @@ def _serialize_lab(lab: dict | None) -> dict | None:
 
 def _campus_setup_status() -> dict:
     """Passive per-school session state for the enabled schools (no network)."""
-    try:
-        from telecom_agent.config import cfg as _cfg
-        from telecom_agent.campus.status import session_status
-        return {s.id: session_status(s) for s in _cfg.enabled_schools()}
-    except Exception as exc:  # never let status reporting break check_setup
-        return {"error": t("tools.campus.status_failed", details=str(exc))}
+    from telecom_agent.capabilities import capability_status
+    return capability_status()["campus"]
 
 
 def tool_check_setup() -> dict:
-    from telecom_agent.agent.chat_loop import load_agent_config
-    agent_cfg = load_agent_config()
-
+    from telecom_agent.capabilities import capability_status
+    evidence = capability_status()
     return {
-        "agent": {
-            "configured": bool(agent_cfg.get("api_key") and agent_cfg.get("model")),
-            "base_url": agent_cfg.get("base_url") or None,
-            "model": agent_cfg.get("model") or None,
-        },
-        "campus": _campus_setup_status(),
-        "config_file_exists": CONFIG_PATH.exists(),
+        "agent": evidence["agent"],
+        "campus": evidence["campus"],
+        "config_file_exists": evidence["config_file_exists"],
+        "checked_at": evidence["checked_at"],
+        "evidence": evidence,
     }
+
+
+def tool_get_capability_details(name: str) -> dict:
+    from telecom_agent.capabilities import capability_details
+    return capability_details(name)
 
 
 def tool_setup_canvas(open_browser: bool = True, auto_create: bool = False, token_purpose: str = "SJTU Agent") -> dict:
@@ -1912,10 +1922,13 @@ def _load_reminders() -> list[dict]:
 
 
 def _save_reminders(reminders: list[dict]) -> None:
-    REMINDERS_PATH.write_text(
-        json.dumps({"reminders": reminders}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    atomic_write_json(REMINDERS_PATH, {"reminders": reminders})
+
+
+def _notification_readiness() -> dict:
+    from telecom_agent.capabilities import capability_details
+    details = capability_details("reminders")
+    return {**details["status"], "complete": details["complete"], "errors": details["errors"]}
 
 
 def tool_add_reminder(
@@ -1960,7 +1973,8 @@ def tool_add_reminder(
     }
     reminders.append(entry)
     _save_reminders(reminders)
-    return {"ok": True, "id": new_id, "reminder": entry}
+    return {"ok": True, "id": new_id, "reminder": entry,
+            "notification_readiness": _notification_readiness()}
 
 
 def tool_list_reminders() -> dict:
@@ -1989,6 +2003,7 @@ def tool_list_reminders() -> dict:
         "active_count": len(active),
         "active":   active,
         "expired":  inactive,
+        "notification_readiness": _notification_readiness(),
     }
 
 
@@ -3366,6 +3381,7 @@ def run_tool(name: str, args: dict, *, allow_dangerous: bool = False) -> str:
             from telecom_agent.extensions.mcp_client import call_tool
             return call_tool(name, args or {})
         if   name == "check_setup":         r = tool_check_setup()
+        elif name == "get_capability_details": r = tool_get_capability_details(**args)
         elif name == "get_ddls":            r = tool_get_ddls(**args)
         elif name == "get_grades":          r = tool_get_grades()
         elif name == "list_assignment_files": r = tool_list_assignment_files(**args)
@@ -3400,7 +3416,11 @@ def run_tool(name: str, args: dict, *, allow_dangerous: bool = False) -> str:
         elif name == "setup_wechat":             r = tool_setup_wechat()
         else:                               r = {"error": t("tools.error.unknown_tool", name=name)}
     except Exception as e:
-        r = {"error": t("tools.error.failed", name=name, details=str(e))}
+        if name in {"check_setup", "get_capability_details", "add_reminder", "list_reminders", "remove_reminder"}:
+            r = {"error": t("capabilities.error.check_failed"), "error_code": "check_failed",
+                 "checked_at": datetime.now(timezone.utc).isoformat()}
+        else:
+            r = {"error": t("tools.error.failed", name=name, details=str(e))}
     return json.dumps(r, ensure_ascii=False)
 
 

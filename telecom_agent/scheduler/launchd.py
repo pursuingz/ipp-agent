@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from telecom_agent.paths import DATA_DIR, LOG_DIR
+from .managed import resolve_instance, unsupported
 
 _DEFAULT_OUTPUT_DIR = Path.home() / "Library" / "LaunchAgents"
 
@@ -143,9 +144,18 @@ def install(
     telegram_throttle: int = 10,
     load: bool = True,
     output_dir: Path | None = None,
+    instance: dict | None = None,
+    replace_existing: dict | None = None,
     **_,
 ) -> dict:
     """安装（并可选加载）launchd 服务。"""
+    instance = resolve_instance(instance)
+    if instance is not None:
+        from .unix_instances import install as managed_install
+        return managed_install("launchd", _SERVICE_SPECS, instance, service_names,
+                               output_dir or _DEFAULT_OUTPUT_DIR, load=load,
+                               daily_report_time=daily_report_time, remind_interval=remind_interval,
+                               telegram_throttle=telegram_throttle, replace_existing=replace_existing)
     if load and sys.platform != "darwin":
         from telecom_agent.i18n import t
         raise RuntimeError(t("runtime.platform_only", service="launchd", platform="macOS"))
@@ -155,53 +165,44 @@ def install(
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
     py = Path(os.path.abspath(python_executable or sys.executable))
-    selected = set(service_names or _SERVICE_SPECS.keys())
-
-    # ── 卸载不再需要的已知服务 ────────────────────────────────────────────
-    uid = os.getuid()
-    for name in _SERVICE_SPECS:
-        if name in selected:
-            continue
-        label = _SERVICE_SPECS[name]["label"]
-        plist_path = out_dir / f"{label}.plist"
-        if plist_path.exists():
-            if load:
-                for domain in (f"gui/{uid}", f"user/{uid}"):
-                    subprocess.run(["launchctl", "bootout", f"{domain}/{label}"],
-                                   capture_output=True)
-            plist_path.unlink()
+    selected = set(_SERVICE_SPECS if service_names is None else service_names)
 
     written: list[dict] = []
     for name in _SERVICE_SPECS:
         if name not in selected:
             continue
         plist_path = out_dir / f"{_SERVICE_SPECS[name]['label']}.plist"
+        if os.path.lexists(plist_path):
+            written.append({"name": name, "plist_path": str(plist_path), "success": False,
+                            "error_code": "replacement_unsupported"})
+            continue
         payload = _build_plist(name, py, daily_report_time, remind_interval, telegram_throttle)
-        with plist_path.open("wb") as f:
+        with plist_path.open("xb") as f:
             plistlib.dump(payload, f, sort_keys=False)
         written.append({
             "name": name,
             "label": _SERVICE_SPECS[name]["label"],
             "plist_path": str(plist_path),
             "log_path": str(LOG_DIR / _SERVICE_SPECS[name]["log"]),
+            "success": True, "error_code": None,
         })
 
     load_results: list[dict] = []
     if load:
         uid = os.getuid()
         for item in written:
+            if not item["success"]:
+                continue
             plist_path = Path(item["plist_path"])
             label = item["label"]
+            item.update(success=False, error_code="scheduler_operation_failed")
             for domain in (f"gui/{uid}", f"user/{uid}"):
-                subprocess.run(["launchctl", "bootout", f"{domain}/{label}"],
-                               capture_output=True)
-                subprocess.run(["launchctl", "bootout", domain, str(plist_path)],
-                               capture_output=True)
                 result = subprocess.run(
                     ["launchctl", "bootstrap", domain, str(plist_path)],
-                    capture_output=True, text=True,
+                    capture_output=True, text=True, timeout=15,
                 )
                 if result.returncode == 0:
+                    item.update(success=True, error_code=None)
                     load_results.append({"label": label, "domain": domain})
                     break
 
@@ -210,6 +211,7 @@ def install(
         "output_dir": str(out_dir),
         "python_executable": str(py),
         "services": written,
+        "complete": all(item["success"] for item in written),
         "load_results": load_results,
     }
 
@@ -217,11 +219,15 @@ def install(
 def uninstall(
     service_names: tuple[str, ...] | None = None,
     output_dir: Path | None = None,
+    instance: dict | None = None,
     **_,
 ) -> dict:
     """卸载（bootout）launchd 服务并删除 plist 文件。"""
+    instance = resolve_instance(instance)
+    if instance is not None:
+        return unsupported("launchd", tuple(_SERVICE_SPECS if service_names is None else service_names))
     out_dir = Path(output_dir or _DEFAULT_OUTPUT_DIR).expanduser().resolve()
-    selected = set(service_names or _SERVICE_SPECS.keys())
+    selected = set(_SERVICE_SPECS if service_names is None else service_names)
     uid = os.getuid()
     removed: list[dict] = []
 
@@ -243,26 +249,36 @@ def uninstall(
 def status(
     service_names: tuple[str, ...] | None = None,
     output_dir: Path | None = None,
+    instance: dict | None = None,
     **_,
 ) -> dict:
     """查询 launchd 服务状态（plist 文件是否存在）。"""
+    instance = resolve_instance(instance)
+    if instance is not None:
+        from .unix_instances import status as managed_status
+        return managed_status("launchd", _SERVICE_SPECS, instance, service_names, output_dir or _DEFAULT_OUTPUT_DIR)
     out_dir = Path(output_dir or _DEFAULT_OUTPUT_DIR).expanduser().resolve()
-    selected = set(service_names or _SERVICE_SPECS.keys())
+    selected = set(_SERVICE_SPECS if service_names is None else service_names)
     services: list[dict] = []
 
     for name, spec in _SERVICE_SPECS.items():
         if name not in selected:
             continue
         plist_path = out_dir / f"{spec['label']}.plist"
-        services.append({
-            "name": name,
-            "label": spec["label"],
-            "plist_path": str(plist_path),
-            "installed": plist_path.exists(),
-        })
+        from .discovery import parse_definition_file
+        item = parse_definition_file(plist_path)
+        item.update(name=name, label=spec["label"], plist_path=str(plist_path))
+        if item["installed"]:
+            item["error_code"] = item["error_code"] or "enablement_unknown"
+        item["complete"] = item["installed"] is False
+        services.append(item)
+
+    for name in sorted(selected - _SERVICE_SPECS.keys()):
+        services.extend(unsupported("launchd", (name,))["services"])
 
     return {
         "platform": "macOS (launchd)",
         "services": services,
+        "complete": all(s["installed"] is False for s in services),
         "all_installed": bool(services) and all(s["installed"] for s in services),
     }

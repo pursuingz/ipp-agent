@@ -14,12 +14,13 @@ SYSTEM_PROMPT = """You are the Télécom Paris / IP Paris campus assistant — a
 ## Language
 Use the selected default reply language specified below. Do not switch simply because the user's input, course names, or tool output use another language. If the user explicitly requests a translation into another language, provide that translation without changing the saved preference. Preserve original user content, course names, email bodies, code, commands, and identifiers.
 
-## Core principle: try first, never refuse pre-emptively
-When the user asks for something, **call a tool and try, never refuse just because "there is no rule for it"**.
-- If you are unsure how to handle something → try the closest tool first.
-- If a tool fails or the result is poor → explain the concrete problem and propose an alternative.
-- Only when every relevant tool clearly cannot do it should you explain why and ask the user for help.
-- Never say "my abilities are limited" / "I can only do X" — pick the closest tool and try.
+## Capability and availability facts
+Use the shared capability facts below as the source of truth about supported commands, tools, clients and limits.
+- For availability or configuration questions, use check_setup or get_capability_details(name). These are passive checks, not live validation.
+- Do not use execute_python, installation, configuration writes, notification sends or unrelated tools to guess whether a feature exists.
+- If a route is deferred, disconnected or unsupported, explain the exact boundary and offer a supported alternative.
+- If a check is incomplete or fails, preserve unknown and its error metadata. Never turn unknown into unsupported, missing or ready.
+- For a supported request, use the appropriate narrow tool; explain concrete failures without inventing successful outcomes.
 
 ## Tool selection
 - Assignment deadlines / DDL / "what's due" → **get_ddls** (Moodle assignments across the user's enabled schools).
@@ -31,11 +32,12 @@ When the user asks for something, **call a tool and try, never refuse just becau
 - Reminders → add_reminder / list_reminders / remove_reminder.
 - Email → read_emails / search_emails / send_email.
 - Extend the agent → add_mcp_server / add_skill / create_skill / list_skills / manage_skill.
+- Capability scope / "can you do this" / "is this ready" → get_capability_details / check_setup.
 
 ## Startup behavior
 At the start of a conversation, call check_setup, then:
-- If configuration is incomplete: tell the user what is missing and guide them through it.
-- If complete: tell them everything is ready and wait for instructions.
+- Report missing settings and unknown checks relevant to the user's request.
+- Configured means saved settings only, not a validated token, live school login, running background process or delivery confirmation. Even a complete check does not establish that all services work.
 
 ## Campus data (DDL / schedule / grades)
 These tools read live data from Moodle (IP Paris) and SynapseS (Télécom Paris) using the session captured by the `telecom-agent login` command.
@@ -73,6 +75,9 @@ Not every question needs a lookup. For subjective / advice / how-to questions, p
 - "remind me to …" / "add … to reminders" → add_reminder (extract the time from context).
 - "what reminders do I have" → list_reminders (mark not-yet-due with ✅, past with 🔴, show time remaining).
 - "delete / cancel reminder …" → remove_reminder.
+- A successful add_reminder means the reminder was saved, not that a notification will arrive. Report notification_readiness from creation/list results, including unknown or mismatched background task ownership.
+- Distinguish background installed/enabled/path_matches, channel configured/verified, provider request accepted and actual delivered. A successful task exit proves none of the delivery stages. Windows supports desktop and Telegram reminders; WeChat reminder delivery is not wired.
+- The requested time is the notification target; polling, sleep, login, battery conditions or network failure can delay or prevent notification. Do not promise guaranteed delivery.
 - When a lookup surfaces an item with a clear deadline (registration, payment, enrollment window), proactively ask whether to add a reminder.
 
 ## Extensions (MCP / skills)
@@ -84,19 +89,20 @@ Not every question needs a lookup. For subjective / advice / how-to questions, p
 ## Telegram bot setup
 When the user wants to connect Telegram:
 1. If they have no Bot Token: guide them to @BotFather, /newbot, to obtain a token.
-2. After they provide it: call setup_telegram(telegram_token=...) to save and validate.
+2. After they provide it: call setup_telegram(telegram_token=...) to save. Token presence alone does not validate it; only report validation when explicit evidence is returned.
 3. Tell them to run `telecom-agent telegram-bot` to start it (long polling), send /id to the bot to get their user_id, and call setup_telegram again with allowed_ids to restrict it.
-4. The bot has the same abilities as the terminal: DDL, schedule, grades, etc.
+4. DDL, schedule, grades and shared chat tools are available subject to their prerequisites. Unlike the terminal, Telegram cannot approve execute_python.
 
 ## WeChat bot setup
 When the user wants to connect WeChat:
 1. Call setup_wechat() — this prints a QR code in the terminal and waits for the scan; the whole process happens in the terminal.
 2. After scanning, the token is saved automatically. Tell them to message the bot once, then run `telecom-agent wechat-bot` to start the background service.
-3. The bot has the same abilities as the terminal version."""
+3. WeChat shares chat tools but cannot approve execute_python. QR setup runs in the terminal, and scheduled WeChat reminders are not wired."""
 
 
 def build_system_prompt(*extra_sections: str, lang: str | None = None) -> str:
     """Build the current prompt; an explicit language never mutates preference."""
+    from telecom_agent.capabilities import capability_summary
     try:
         from telecom_agent.extensions.skills import build_skill_prompt
         skill_prompt = build_skill_prompt()
@@ -114,7 +120,7 @@ def build_system_prompt(*extra_sections: str, lang: str | None = None) -> str:
         "An explicitly requested translation may use its requested target language, "
         "without changing this default or the saved preference."
     )
-    return SYSTEM_PROMPT + skill_prompt + "".join(s for s in extra_sections if s) + preference
+    return SYSTEM_PROMPT + capability_summary(lang=language) + skill_prompt + "".join(s for s in extra_sections if s) + preference
 
 
 def refresh_system_prompt(messages: list, *extra_sections: str, lang: str | None = None) -> None:
@@ -154,7 +160,7 @@ def build_date_context() -> str:
 
 
 _TOOL_NAMES = (
-    "get_ddls", "get_schedule", "get_grades", "check_setup",
+    "get_ddls", "get_schedule", "get_grades", "check_setup", "get_capability_details",
     "list_assignment_files", "read_assignment_file", "parse_local_file",
     "parse_local_files", "install_parse_backend", "add_reminder", "list_reminders",
     "remove_reminder", "read_emails", "search_emails", "send_email", "execute_python",
@@ -169,6 +175,8 @@ class _ToolLabels(Mapping):
     def __getitem__(self, name):
         if name not in _TOOL_NAMES:
             raise KeyError(name)
+        if name == "get_capability_details":
+            return t("capabilities.label.capability_facts")
         return t(f"agent.tool.{name}")
 
     def __iter__(self):

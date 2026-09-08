@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from telecom_agent.paths import DATA_DIR, LOG_DIR
+from .managed import resolve_instance, unsupported
 
 _NAMESPACE = "telecom-agent"
 
@@ -70,15 +71,18 @@ def install(
     daily_report_time: tuple[int, int] = (22, 0),
     remind_interval: int = 60,
     load: bool = True,
+    instance: dict | None = None,
     **_,
 ) -> dict:
     """启动 psmux 分离会话来运行后台服务。"""
+    if resolve_instance(instance) is not None:
+        return unsupported("Windows (psmux)", tuple(_SERVICE_SPECS if service_names is None else service_names))
     if not _find_psmux():
         from telecom_agent.i18n import t
         raise RuntimeError(t("runtime.psmux_missing"))
 
     py = str(python_executable or Path(sys.executable))
-    selected = set(service_names or _SERVICE_SPECS.keys())
+    selected = set(_SERVICE_SPECS if service_names is None else service_names)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
     results: list[dict] = []
@@ -93,12 +97,6 @@ def install(
         # 如果会话已存在，先 kill 再重建
         if not load:
             continue
-
-        # 尝试 kill 已有会话（忽略失败）
-        subprocess.run(
-            [_find_psmux(), "-L", _NAMESPACE, "kill-session", "-t", session],
-            capture_output=True, timeout=5,
-        )
 
         # 启动新会话：psmux -L telecom-agent new -s <name> -d -- python -m telecom_agent <sub>
         result = subprocess.run(
@@ -128,13 +126,16 @@ def install(
 
 def uninstall(
     service_names: tuple[str, ...] | None = None,
+    instance: dict | None = None,
     **_,
 ) -> dict:
     """终止 psmux 会话（停止后台服务）。"""
+    if resolve_instance(instance) is not None:
+        return unsupported("Windows (psmux)", tuple(_SERVICE_SPECS if service_names is None else service_names))
     if not _find_psmux():
         return {"platform": "Windows (psmux)", "removed": []}
 
-    selected = set(service_names or _SERVICE_SPECS.keys())
+    selected = set(_SERVICE_SPECS if service_names is None else service_names)
     removed: list[dict] = []
 
     for name, spec in _SERVICE_SPECS.items():
@@ -157,13 +158,16 @@ def uninstall(
 
 def status(
     service_names: tuple[str, ...] | None = None,
+    instance: dict | None = None,
     **_,
 ) -> dict:
     """检查 psmux 会话是否存在（即服务是否运行中）。"""
+    if resolve_instance(instance) is not None:
+        return unsupported("Windows (psmux)", tuple(_SERVICE_SPECS if service_names is None else service_names))
     if not _find_psmux():
-        return {"platform": "Windows (psmux)", "services": [], "all_installed": False}
+        return unsupported("Windows (psmux)", tuple(_SERVICE_SPECS if service_names is None else service_names), "backend_unavailable")
 
-    selected = set(service_names or _SERVICE_SPECS.keys())
+    selected = set(_SERVICE_SPECS if service_names is None else service_names)
     services: list[dict] = []
 
     for name, spec in _SERVICE_SPECS.items():
@@ -179,11 +183,18 @@ def status(
         services.append({
             "name": name,
             "session_name": session,
-            "running": running,
+            "running": True if running else None, "installed": True if running else None,
+            "enabled": None, "program": None, "arguments": None, "path_matches": None,
+            "error_code": "ownership_unknown" if running else "query_failed",
+            "complete": False,
         })
+
+    for name in sorted(selected - _SERVICE_SPECS.keys()):
+        services.extend(unsupported("Windows (psmux)", (name,))["services"])
 
     return {
         "platform": "Windows (psmux)",
         "services": services,
+        "complete": False,
         "all_running": bool(services) and all(s["running"] for s in services),
     }

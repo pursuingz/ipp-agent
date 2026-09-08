@@ -18,6 +18,8 @@ import sys
 from pathlib import Path
 
 from telecom_agent.i18n import t
+from .managed import resolve_instance
+from .discovery import discover_existing_services
 
 
 def _default_service_names() -> tuple[str, ...]:
@@ -47,6 +49,8 @@ def install_daemons(
     telegram_throttle: int = 10,
     load: bool = True,
     backend: str = "taskschd",
+    instance: dict | None = None,
+    preserve_schedule: bool = False,
     **platform_kwargs,
 ) -> dict:
     """
@@ -86,6 +90,8 @@ def install_daemons(
         remind_interval=remind_interval,
         telegram_throttle=telegram_throttle,
         load=load,
+        instance=resolve_instance(instance),
+        preserve_schedule=preserve_schedule,
         **platform_kwargs,
     )
 
@@ -93,6 +99,7 @@ def install_daemons(
 def uninstall_daemons(
     service_names: tuple[str, ...] | None = None,
     backend: str = "taskschd",
+    instance: dict | None = None,
     **platform_kwargs,
 ) -> dict:
     """
@@ -114,12 +121,13 @@ def uninstall_daemons(
     else:
         raise RuntimeError(t("runtime.platform", platform=sys.platform))
 
-    return _uninstall(service_names=service_names, **platform_kwargs)
+    return _uninstall(service_names=service_names, instance=resolve_instance(instance), **platform_kwargs)
 
 
 def daemon_status(
     service_names: tuple[str, ...] | None = None,
     backend: str = "taskschd",
+    instance: dict | None = None,
     **platform_kwargs,
 ) -> dict:
     """
@@ -140,9 +148,10 @@ def daemon_status(
     elif sys.platform.startswith("linux"):
         from telecom_agent.scheduler.systemd import status as _status
     else:
-        return {"error": t("runtime.platform", platform=sys.platform), "services": []}
+        return {"error": t("runtime.platform", platform=sys.platform), "services": [],
+                "complete": False, "error_code": "unsupported"}
 
-    return _status(service_names=service_names, **platform_kwargs)
+    return _status(service_names=service_names, instance=resolve_instance(instance), **platform_kwargs)
 
 
 def available_service_names() -> tuple[str, ...]:

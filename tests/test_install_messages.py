@@ -43,3 +43,13 @@ def test_no_setup_footer_points_to_configuration(capsys, monkeypatch):
     output = capsys.readouterr().out
     assert "telecom-agent setup" in output
     assert "nouveau terminal" in output
+
+
+def test_independent_footer_does_not_claim_default_path(capsys, monkeypatch):
+    from telecom_agent.install_messages import print_install_summary
+    monkeypatch.setattr(i18n, "_current", "en")
+    print_install_summary("/test/.venv/bin/python", platform="unix", setup_exit=0, default_path=False)
+    output = capsys.readouterr().out
+    assert "No global PATH entry was changed" in output
+    assert "\n  telecom-agent\n" not in output
+    assert "/test/.venv/bin/python -m telecom_agent" in output

@@ -24,6 +24,14 @@ APP_AUTHOR = "telecom-agent"
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = PACKAGE_ROOT.parent
+# Direct scripts validate explicit managed homes before dotenv or migration.
+from telecom_agent import instances as _instances
+
+_instance = _instances.runtime_instance(PROJECT_ROOT)
+if _instance:
+    if not _instances.execution_allowed(_instance, PROJECT_ROOT):
+        raise _instances.InstanceError("instance_owner_mismatch")
+    _instances.activate_instance(_instance)
 DATA_DIR = Path(os.environ.get("TELECOM_AGENT_HOME", user_data_dir(APP_NAME)))
 LOG_DIR = DATA_DIR / "logs"
 ENV_PATH = DATA_DIR / ".env"
@@ -115,6 +123,8 @@ def _copy_if_missing(source: Path, target: Path) -> None:
 def ensure_runtime_layout() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("TELECOM_AGENT_NO_MIGRATION") == "1":
+        return
 
     legacy_runtime_files = {
         ".env": PROJECT_ROOT / ".env",

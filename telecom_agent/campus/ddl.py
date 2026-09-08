@@ -39,7 +39,8 @@ def collect_ddls(
         submitted, url, cmid, assignid) sorted ascending by due datetime.
 
     Per-school errors (MoodleAuthError, MoodleWSError) are caught and logged to
-    stdout; a failing school never aborts the remaining schools.
+    stdout with a school ID and stable error code, never raw provider details;
+    a failing school never aborts the remaining schools.
     """
     if schools is None:
         # Lazy import to avoid a potential config↔campus import cycle.
@@ -56,7 +57,11 @@ def collect_ddls(
             )
             accumulated.extend(items)
         except (MoodleAuthError, MoodleWSError) as exc:
-            print(t("campus.aggregate.skipping", service="ddl", school=school.id, details=str(exc)))
+            # HTTP exception text can contain the request URL and Moodle token.
+            error_code = (
+                "moodle_auth_error" if isinstance(exc, MoodleAuthError) else "moodle_ws_error"
+            )
+            print(t("campus.aggregate.skipping", service="ddl", school=school.id, details=error_code))
             continue
 
     accumulated.sort(key=lambda x: x["due"])

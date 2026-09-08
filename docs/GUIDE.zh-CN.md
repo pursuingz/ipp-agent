@@ -8,7 +8,7 @@
 **作业截止（Moodle）**、**课表与成绩（SynapseS）**，并提供一个会调用这些能力的
 **LLM 对话助手**，以及 Telegram / 微信机器人。
 
-> 适用版本：包含校园配置引导更新的版本（2026-09-06）。命令前缀统一为 `telecom-agent`。
+> 适用版本：实例管理与能力状态更新（2026-09-08）。命令使用选定实例环境中的 `telecom-agent`（§2.1）。
 
 ---
 
@@ -54,6 +54,7 @@ bash install/install.sh
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -e .
+python -m telecom_agent setup
 ```
 
 登录功能依赖 **Playwright + Chromium**（自动浏览器登录）。若安装脚本未装，手动补：
@@ -61,24 +62,67 @@ pip install -e .
 pip install playwright && python -m playwright install chromium
 ```
 
-装好后随时用 `telecom-agent doctor` 查看运行时路径与配置状态。
+完成配置后，用 `telecom-agent doctor` 查看运行时路径与配置状态。
+
+### 2.1 选择安装与实例
+
+安装目录尚未绑定实例时，交互配置先选择语言，再做**只读的本地预检**。
+明确确认没有已有实例时，直接进入普通配置，不展示检测摘要、冲突菜单或完整功能清单。
+检查仍会执行，后台变更仍须逐服务确认；否则提供四选：
+
+| 选择 | 结果 |
+|---|---|
+| 沿用旧安装 | 保留旧入口，结束当前安装的配置 |
+| 接管并保留数据 | 将当前安装绑定到旧实例，保留原数据目录 |
+| 新建独立实例 | 从空配置开始，使用独立数据目录、任务名称和 Web 端口 |
+| 退出 | 不更改已有安装 |
+
+检测只覆盖已知本地位置与任务，不会找出磁盘上的所有克隆。检测不完整、配置损坏或
+权限不足不等于没有实例，不自动替换未知任务。取消预检不修改已有凭据、任务或 PATH，
+也不会自动删除已下载的文件。
+
+每个安装目录的 `.telecom-instance.json` 保存实例绑定，不含凭据，不应提交。
+已有绑定时直接使用选定实例，不重复展示选择菜单。独立实例不会从旧仓库或继承环境
+导入凭据；数据隔离也不意味着同一机器人账号/token 可以安全地在两个实例中并发运行。
+
+**默认命令**：只有确认无旧实例的首次安装或接管，才可在本次安装会话中成功完成配置、
+你明确同意后，由安装器修改 PATH。以前完成过配置不授权后续安装器运行修改 PATH。
+独立实例不会抢占已有默认入口。在选定安装目录内可直接运行：
+
+```powershell
+.\.venv\Scripts\telecom-agent.exe doctor
+```
+```bash
+./.venv/bin/telecom-agent doctor
+```
+
+也可在该实例选定的虚拟环境中运行 `python -m telecom_agent doctor`。
+按需把 `doctor` 换成 `setup`、`web` 等命令。仅切换当前目录不会改变 PATH 中
+`telecom-agent` 指向哪个安装。
 
 ---
 
 ## 3. 配置（三件事：LLM、学校、凭据）
 
-配置文件 `config.json`、`agent_config.json` 与 `.env` 都放在**运行时数据目录**
-（`telecom-agent doctor` 会打印具体路径；首次运行也会自动迁移旧配置）。Windows
-通常使用 `%LOCALAPPDATA%\telecom-agent\telecom-agent`，以 `doctor` 打印的实际路径为准，
-也可由 `TELECOM_AGENT_HOME` 指定。因此，重新
-克隆到另一个目录不会重置账号或语言；同一运行时目录下的副本会沿用已有配置。
+配置文件 `config.json`、`agent_config.json` 与 `.env` 都放在**选定实例的运行数据目录**，
+不在源码目录内。新建托管实例通常使用：
 
-> `telecom-agent setup` 按 **LLM → Télécom Paris 学校账号与可选邮箱 → 可选添加
+- Linux：`~/.local/share/telecom-agent/instances/<id>`
+- macOS：`~/Library/Application Support/telecom-agent/instances/<id>`
+- Windows：`%LOCALAPPDATA%\telecom-agent\telecom-agent\instances\<id>`
+
+以 `telecom-agent doctor` 打印的路径为准。接管保留原数据目录，可能仍是旧布局；
+显式使用 `TELECOM_AGENT_HOME` 的旧式或自定义目录仍兼容。新克隆遵循 §2.1 的选择流程：
+独立实例从空配置开始，不自动迁移旧设置或凭据；接管则有意保留所选数据。
+
+> 选择实例后，`telecom-agent setup` 按 **LLM → Télécom Paris 学校账号与可选邮箱 → 可选添加
 > 其他学校 → Playwright** 检查配置，已有设置会保留。主学校步骤后会询问是否添加
 > 其他学校，默认不添加；即使主学校账号已有配置，或跳过了邮箱，仍可进入这个选择。
 > 邮箱不是校园查询的前置条件。普通首次配置会自动初始化缺失的学校注册表（§3.2）。
 
-结束摘要分别说明模型设置、校园配置、浏览器和邮箱状态。**向导完成不等于所有功能
+配置后执行被动功能检查，并逐服务确认后台变更（§9.2）。全新首次安装不展示完整
+功能清单，但仍执行检查与确认。展示摘要时，分别说明模型设置、
+校园配置、浏览器、邮箱和后台状态。**向导完成不等于所有功能
 就绪**；校园本地设置齐备后仍需执行 `telecom-agent login`，以实际登录结果为准。
 
 ### 3.1 LLM 后端（对话助手必需）
@@ -158,6 +202,9 @@ EMAIL_PASSWORD=你的邮箱密码
 
 ### 3.4 Web 配置
 
+`telecom-agent web` 使用实例分配的端口，不一定是 `7860`；请以启动时显示的地址为准。
+`--port` 是显式覆盖选项，不要选择已占用的端口。
+
 运行 `telecom-agent web` 打开本地配置页，可保存 LLM 提供商、学校账号、可选邮箱
 和机器人设置。LLM 支持现有 DeepSeek、OpenAI、Anthropic 预设及自定义兼容接口。
 
@@ -230,6 +277,12 @@ telecom-agent grades --school telecom-paris
 
 ## 6. 与助手对话
 
+CLI、Web 和机器人共用能力清单。询问可用功能时，助手可调用 `check_setup` 查看概况，
+或调用 `get_capability_details(name="reminders")` 查看单项能力的前提、支持入口、渠道和限制。
+它们是助手工具，不是 shell 子命令。被动证据附检查时间，并区分已保存配置、会话证据、
+任务安装/启用、运行路径归属、渠道接受请求和实际送达；无法检查的项目保持未知。
+这两个工具不连接服务商、不安装服务、不发送测试通知，不能把保存配置当成功能已就绪。
+
 ```bash
 telecom-agent          # 默认进入对话；等同 telecom-agent chat
 ```
@@ -253,6 +306,9 @@ Web、Telegram 和微信入口默认拒绝任意 Python 执行。获准代码使
 ---
 
 ## 7. 语言切换（en / fr / zh）
+
+首次语言选择发生在实例预检之前（§2.1），偏好保存在选定实例中；取消预检不会把
+这次选择写入旧安装。
 
 第一次进入配置问答时，先用英文询问语言：
 
@@ -305,35 +361,74 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 | 命令 | 作用 |
 |---|---|
 | `telecom-agent doctor` | 打印运行时路径与配置状态（排查首选） |
-| `telecom-agent setup` | LLM、主学校、可选额外学校与邮箱及 Playwright 配置向导 |
+| `telecom-agent setup` | 按需选择实例，配置账号/模型/浏览器，查看能力状态并逐项确认后台服务 |
 | `telecom-agent setup --school` / `telecom-agent setup --email` | 定向配置学校或邮箱，详见 §3.2 |
 | `telecom-agent daily-report` | 生成并推送每日学习日报到 Telegram（`--test` 只打印；`--type morning\|noon\|evening`） |
+| `telecom-agent remind-check` | 检查一次提醒；`--test` 预览、不发送或消耗状态，`--list` 查看已保存提醒状态 |
 | `telecom-agent care-check` | 跑一次主动关怀检查（按用户画像 + 当日 DDL，经 Telegram 推送；定时见下） |
 | `telecom-agent email-watcher` | 常驻监控邮箱（z.imt.fr，只读），有新邮件经 Telegram 推送（`--once` 只查一次；定时见下） |
-| `telecom-agent install-daemons` | 安装后台定时任务（日报 / 提醒 / 关怀 / 邮件监控 / 机器人常驻） |
-| `telecom-agent web` | 本地 web 配置界面（localhost:7860） |
-| `telecom-agent update` | `git pull --ff-only` 后重新安装；拉取失败即停止，不自动 rebase |
+| `telecom-agent install-daemons` | 为此实例请求安装后台服务，使用 `--services` 选择，受下方平台限制约束 |
+| `telecom-agent web` | 使用实例分配的端口打开本地配置界面，旧式默认端口为 7860 |
+| `telecom-agent update` | `git pull --ff-only` 后重新安装并保留实例绑定；拉取失败即停止，不自动 rebase |
 | `telecom-agent mcp` | 启动 MCP server（对外暴露 get_ddls / get_schedule 供其他 AI agent 调用） |
 | `telecom-agent add-mcp-server` / `add-skill` / `list-skills` / `manage-skill` | 扩展工具与技能 |
 
-> **定时日报**：跑一次 `telecom-agent install-daemons` 后会注册三个每日任务——
+### 9.1 提醒时间与送达
+
+普通提醒的 `start` 和可选 `end` 就是通知目标，不再提前 30 分钟。未带时区偏移的时间
+按 Europe/Paris 解释。默认每 60 秒检查一次，从目标时间到**迟到 5 分钟以内（含边界）**
+可以触发。睡眠或停机更久后不补发，原记录保留，`--list` 显示错过补发窗口。
+独立的未提交作业紧急保底提醒仍在**截止前**触发，默认窗口为 5 分钟。
+
+```bash
+telecom-agent remind-check --test
+telecom-agent remind-check --list
+```
+
+`--test` 不发送通知、不打开提交页、不消耗通知状态。正常检查保留取消结果，隔离实例，
+防止重叠检查重复请求。发送失败不记录成功，仅在补发窗口内允许重试。
+定时提醒支持桌面和已配置的 Telegram，**微信定时提醒尚未接通**。
+
+至少一个渠道接受请求后，该事件不再重复尝试；这不证明桌面已显示、收件人已收到，
+也不证明每个渠道都成功。接受请求与保存状态之间发生崩溃仍可能重复。
+Windows 原生桌面通知**尚未完成手动验收**，任务成功退出不是送达回执，不能视为重要提醒的保证。
+
+### 9.2 后台服务与接管限制
+
+向导先展示被动检查，再逐服务询问；仅保存凭据不会安装全部服务。
+`install-daemons` 是变更命令，不是状态检查。例如
+`telecom-agent install-daemons --services remind-check` 只请求安装提醒；
+省略 `--services` 则请求符合条件的默认服务集合。
+**未选择的服务不删除、不禁用**，已经安装的服务也保持原状。
+
+| 平台/后端 | 托管实例支持范围 |
+|---|---|
+| Windows 任务计划程序 | 实例专属名称与显式运行路径；接管必须逐服务明确确认，之后才备份并禁用选中的旧任务 |
+| Linux systemd / macOS launchd | 支持新建实例专属定义；已有任务的替换/接管返回 `replacement_unsupported`，保持旧任务不变 |
+| Windows psmux | 不支持托管实例，不能作为接管的替代后端 |
+
+Windows 接管会保留旧任务定义备份，不删除旧源码目录或用户数据。权限不足或归属未知时
+拒绝替换。仍提示有待处理旧任务时，**保留旧目录**，直到逐项处理完依赖；跳过的任务
+可能还在引用它。原生会话、登录和电源条件可能阻止运行，存在任务定义不等于一定执行。
+
+> **定时日报**：选择对应日报服务后，注册每日任务——
 > morning **08:00** / noon **12:00** / evening **22:00**（evening 时间可用
 > `--daily-report-time HH:MM` 改）。这些钟点按**运行机器的本地时区**触发；而日报
 > **内容**里的日期、今/明天课表按**巴黎时区**计算。日报只走 Telegram，未配置
 > Telegram 或未装 `pytelegrambotapi` 时自动跳过。装守护进程之前，日报只能手动
 > `telecom-agent daily-report` 触发。
 
-> **定时关怀**：装守护进程后默认还会注册两个每日任务——care-morning **08:00** /
+> **定时关怀**：可在向导中明确选择两个每日任务——care-morning **08:00** /
 > care-evening **22:00**，按用户画像（情绪 / 作息 / 近期事件）+ 当日 DDL 经 Telegram
 > 推送主动关怀。只走 Telegram，`telegram_enabled=false` 时连同 Telegram 机器人一起
-> 跳过；不想要它每天推，可在安装时用 `--services` 指定子集排除这两个任务。
+> 跳过；安装时用 `--services` 排除这两个任务，只阻止新安装，不会停止已有任务。
 
-> **邮件监控**：装守护进程后默认还会注册一个**常驻**服务 email-watcher（与机器人
-> 同类，开机自启），每 60s 用**只读** IMAP 登录 z.imt.fr 查新邮件，有新邮件把
+> **邮件监控**：选中 email-watcher 后安装为**常驻**服务；与机器人类似，启动受平台和
+> 用户会话条件影响。每 60s 用**只读** IMAP 登录 z.imt.fr 查新邮件，有新邮件把
 > 「发件人 / 主题 / 时间 / 正文预览」推到 Telegram。只读，绝不发送/删除/标记邮件。
 > 需要 `EMAIL_USERNAME/PASSWORD`（或 `SCHOOL_TELECOM_PARIS_*`）+ Telegram 凭据，缺则
-> 静默跳过。只走 Telegram，`telegram_enabled=false` 时一并跳过；不想要可在安装时用
-> `--services` 排除 `email-watcher`。**隐私提示**：邮件主题与正文预览会进入 Telegram
+> 静默跳过。只走 Telegram，`telegram_enabled=false` 时一并跳过；安装时用
+> `--services` 排除 `email-watcher` 只阻止新安装，已有服务保持不变。**隐私提示**：邮件主题与正文预览会进入 Telegram
 > 聊天记录（第三方服务器）。本地侧：状态文件 `email_watcher_state.json` 只存 UID 数字
 > 与时间戳（无邮件内容）；运行日志只 print「主题前 30 字」一行（无正文、无发件人），
 > 且 Windows 任务计划用 `pythonw.exe` 跑、print 被丢弃不落盘，systemd/launchd 才会写到
@@ -345,11 +440,15 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 
 - **新版本仍提示没有已启用学校** → 在 `git pull` 更新到包含校园引导修复的版本、
   并按需重新安装后，运行 `telecom-agent setup`。旧配置若缺少 `schools`，向导会补入
-  默认学校并保留语言等已有设置；仅拉取代码或换目录克隆不会替你重建运行配置。
+  默认学校并保留语言等已有设置。更新保留选定实例；新克隆遵循 §2.1 的选择流程，
+  不会自动共享或重置旧设置。
   若你曾明确保存空列表或禁用学校，普通向导不会自动恢复启用，请运行
   `telecom-agent setup --school` 选择 Télécom Paris 并按提示配置。不要把示例文件复制
   覆盖到用户配置上，也不要删除旧配置来“重装”。
 - **后来补填邮箱或修改学校账号** → 使用 §3.2 的定向命令，无需重走模型配置。
+- **响应的不是预期副本，或提醒未出现** → 用目标安装的 `.venv` 运行 `doctor`（§2.1），
+  再让助手查看 `check_setup` 和提醒能力详情，核对数据路径、任务归属和 5 分钟补发窗口（§9.1）。
+  提醒已保存或渠道接受请求都不代表已收到。
 - **`ddl` 没结果 / 提示需要登录** → 多半是 Moodle token 过期或上次登录没抓到 token。
   重跑 `telecom-agent login --school telecom-paris`，检查 token 已设置的提示。
 - **`schedule` / `grades` 报未认证** → SynapseS cookie 过期，同样重新 `login`。
@@ -371,9 +470,11 @@ telecom-agent wechat-bot          # 启动微信机器人（终端扫码登录�
 - **三语边界**：软件自己的提示与默认回复跟随所选语言；学校页面、第三方日志和原始内容保持原样。
 - **断开接线、文件保留**：飞书 / QQ 机器人、news_aggregator、Overleaf 客户端、
   旧 Canvas 作业助手及新闻/水源监控。SJTU 论文模板按现有约定原样保留。
-- **仍在使用**：email-watcher、日报、提醒及主动关怀，推送已适配 Telegram。
+- **配置并启用后可用**：email-watcher、日报、提醒及主动关怀。定时提醒支持桌面/Telegram，不支持微信。
+- **平台限制**：见 §9.2。支持新建 systemd/launchd 定义，但拒绝接管已有任务；psmux 不支持托管实例。
 - **验证范围**：自动化测试覆盖配置和校园接口契约；本次稳定化之后的真实账号
-  全流程、Web 浏览器交互及机器人投递仍需单独验收。
+  全流程、Web 浏览器交互及机器人投递仍需单独验收。Windows 原生桌面通知尚未手动验证，
+  渠道接受请求、任务成功退出都不是送达确认。
 - **CI 已有**：仓库配置了 Linux / Python 3.11、3.13 的 pytest 工作流；远端运行
   结果和 Windows 覆盖需继续核查。
 - 后续计划：补齐其余敏感工具的宿主侧授权、真实服务三语验收、tools.py 渐进拆分、更多学校接入；

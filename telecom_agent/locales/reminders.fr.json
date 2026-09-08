@@ -1,0 +1,10 @@
+{
+  "reminders.check_busy": "Un autre processus vérifie les rappels de cette instance ; vérification ignorée.",
+  "reminders.check_failed": "Vérification des rappels arrêtée ; état des notifications inaccessible ou impossible à enregistrer ({error}).",
+  "reminders.request_failed": "Échec de la demande de notification ({error}) ; aucun succès enregistré.",
+  "reminders.not_accepted": "Aucun service n'a confirmé l'acceptation ; nouvel essai uniquement dans les cinq minutes de retard autorisées.",
+  "reminders.telegram_rejected": "Telegram n'a pas accepté la demande de notification.",
+  "reminders.telegram_accepted": "Telegram a accepté la demande ; la réception par le destinataire n'est pas confirmée.",
+  "reminders.missed_window": "Délai de rappel dépassé",
+  "reminders.test_done": "[TEST] Vérification terminée ; aucune notification envoyée et état des rappels inchangé."
+}

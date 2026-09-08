@@ -4,10 +4,11 @@ remind_check.py — 后台提醒检查脚本，由后台计划任务每分钟调
 
 逻辑：
   - 读取 reminders.json
-  - 若某条提醒的 start 或 end 距现在不超过 NOTIFY_WINDOW 分钟，发送系统通知
+  - start/end 到点后才通知，最多补发迟到 5 分钟的提醒
     - 若发现未提交作业已进入最后 DDL_GUARD_WINDOW_MINUTES 分钟，触发紧急保底提醒
-  - 用 remind_state.json 记录已发送的通知，避免重复弹出
-  - 若提醒已过期超过 EXPIRE_CLEANUP_HOURS 小时，自动从列表移除
+  - 用 remind_state.json 记录渠道已接受的请求，不代表用户已收到
+  - 超出补发窗口的提醒保留原数据，可通过 --list 查看；不自动清理
+  - 同一实例的重叠检查由文件锁去重，--test 不发送或写入通知状态
 
 用法：
   python3 remind_check.py            # 正常后台运行（计划任务调用）
@@ -23,23 +24,25 @@ remind_check.py — 后台提醒检查脚本，由后台计划任务每分钟调
 import json
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from html import escape
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from telecom_agent.paths import REMINDERS_PATH, REMIND_CHECK_LOG_PATH, REMIND_STATE_PATH
 from telecom_agent.campus.synapses import PARIS_TZ
 from telecom_agent.config import ConfigStore
 from telecom_agent.i18n import get_language, t
+from telecom_agent.reminders import (
+    notification_accepted, notification_key, reminder_check_lock, timing_status,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 # ── 配置 ────────────────────────────────────────────────────────────────────
-STATE_PATH         = REMIND_STATE_PATH   # 记录已发送通知
+STATE_PATH         = REMIND_STATE_PATH   # 渠道接受记录；保留旧键，不代表已送达
 LOG_PATH           = REMIND_CHECK_LOG_PATH
 
-NOTIFY_WINDOW      = 30    # 提前多少分钟发通知
-EXPIRE_CLEANUP_HOURS = 24  # 过期超过多少小时后自动清理
 DDL_GUARD_WINDOW_MINUTES = 5
 
 # ── 工具函数 ─────────────────────────────────────────────────────────────────
@@ -75,8 +78,14 @@ def _save_reminders(reminders: list[dict]) -> None:
 
 
 def _load_state() -> dict:
-    from telecom_agent.paths import read_json_safe
-    return read_json_safe(STATE_PATH, default={})
+    # Unknown/corrupt state must not turn into permission to resend everything.
+    try:
+        state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(state, dict):
+        raise ValueError("invalid_reminder_state")
+    return state
 
 
 def _save_state(state: dict) -> None:
@@ -121,6 +130,27 @@ def _open_url(url: str) -> None:
         _log(t("notifications.reminder.open_failed", url=url, error=type(e).__name__))
 
 
+def _submission_url(value: str) -> str:
+    """Public submission link only: no userinfo, fragments or opaque queries."""
+    if not isinstance(value, str) or any(ord(char) < 32 for char in value):
+        return ""
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return ""
+        host = parsed.hostname
+        if ":" in host:
+            host = f"[{host}]"
+        if parsed.port is not None:
+            host += f":{parsed.port}"
+        # Moodle assignment navigation needs only its numeric resource ID.
+        query = urlencode([(key, val) for key, val in parse_qsl(parsed.query)
+                           if key == "id" and val.isascii() and val.isdigit()])
+        return urlunsplit((parsed.scheme, host, parsed.path, query, ""))
+    except ValueError:
+        return ""
+
+
 def _ddl_guard_key(item: dict) -> str:
     due = item.get("due")
     if isinstance(due, datetime):
@@ -141,7 +171,7 @@ def _load_pending_ddls() -> list[dict]:
     return [item for item in items if not item.get("submitted")]
 
 
-def _check_deadline_guard(state: dict, test_mode: bool = False) -> bool:
+def _check_deadline_guard(state: dict, test_mode: bool = False, *, save_state=None, pending=None) -> bool:
     lang = get_language()
     cfg = _load_cfg()
     if cfg.get("ddl_deadline_guard_enabled", True) is False:
@@ -150,29 +180,31 @@ def _check_deadline_guard(state: dict, test_mode: bool = False) -> bool:
     window_minutes = int(cfg.get("ddl_deadline_guard_minutes", DDL_GUARD_WINDOW_MINUTES))
     auto_open_url = bool(cfg.get("ddl_deadline_guard_open_url", True))
 
-    now = datetime.now(PARIS_TZ)
-    window = timedelta(minutes=window_minutes)
     changed_state = False
 
-    for item in _load_pending_ddls():
+    for item in (_load_pending_ddls() if pending is None else pending):
+        now = datetime.now(PARIS_TZ)
         due = item.get("due")
         if not isinstance(due, datetime):
             continue
-        if not (now <= due <= now + window):
+        if due.tzinfo is None:
+            due = due.replace(tzinfo=PARIS_TZ)
+        seconds_left = due.timestamp() - now.timestamp()
+        if not 0 <= seconds_left <= window_minutes * 60:
             continue
 
         key = _ddl_guard_key(item)
         if key in state:
             continue
 
-        minutes_left = max(0, int((due - now).total_seconds() // 60))
+        minutes_left = int(seconds_left // 60)
         course = item.get("course") or t("notifications.reminder.unknown_course", lang=lang)
         assignment = item.get("name") or t("notifications.reminder.unknown_assignment", lang=lang)
         title = f"{course} · {assignment}"
         subtitle = t("notifications.reminder.guard_due", lang=lang, minutes=minutes_left)
         lines = [t("notifications.reminder.school", lang=lang, school=item.get("school", ""))]
 
-        assignment_url = item.get("url", "")
+        assignment_url = _submission_url(item.get("url", ""))
         if assignment_url:
             lines.append(t("notifications.reminder.submission", lang=lang, url=assignment_url))
 
@@ -181,22 +213,33 @@ def _check_deadline_guard(state: dict, test_mode: bool = False) -> bool:
 
         prefix = t("notifications.reminder.test_prefix", lang=lang) if test_mode else ""
         _log(t("notifications.reminder.guard_triggered", lang=lang, prefix=prefix, title=title, subtitle=subtitle))
-        if not test_mode:
-            _send_notification("⚠️ " + t("notifications.reminder.guard_title", lang=lang), subtitle, f"{title}\n{body}")
+        if test_mode:
+            continue
+        if _request_notification("⚠️ " + t("notifications.reminder.guard_title", lang=lang), subtitle, f"{title}\n{body}"):
+            state[key] = datetime.now(PARIS_TZ).isoformat()
+            if save_state is not None:
+                save_state(state)
+            changed_state = True
             if assignment_url and auto_open_url:
                 _open_url(assignment_url)
-
-        state[key] = now.isoformat()
-        changed_state = True
 
     return changed_state
 
 
-def _send_notification(title: str, subtitle: str, body: str) -> None:
-    """同时推送系统通知 + Telegram 消息（若已配置）。支持 macOS / Windows / Linux。"""
+def _send_notification(title: str, subtitle: str, body: str) -> bool:
+    """True means at least one provider accepted a request, not proven delivery.
+
+    Once any channel accepts, the event is deduplicated as a whole. Failed other
+    channels are not retried, to avoid duplicating the accepted notification.
+    """
     # ── 跨平台系统通知 ────────────────────────────────────────────────────
     message = f"{subtitle}\n{body}" if body else subtitle
+    accepted = False
     try:
+        if sys.platform == "win32":
+            # Plyer's Windows backend returns after starting a worker thread;
+            # native failures there cannot confirm or reject acceptance here.
+            raise ImportError("synchronous_native_required")
         from plyer import notification as _plyer_notif  # type: ignore
         _plyer_notif.notify(
             title=title,
@@ -204,6 +247,7 @@ def _send_notification(title: str, subtitle: str, body: str) -> None:
             app_name="Telecom Agent",
             timeout=10,
         )
+        accepted = True
     except Exception:
         # plyer 不可用时，降级到各平台原生方式
         try:
@@ -219,21 +263,26 @@ def _send_notification(title: str, subtitle: str, body: str) -> None:
                                check=True, capture_output=True, timeout=5)
             elif sys.platform == "win32":
                 # Windows 10+ 内置 PowerShell 通知（不依赖第三方库）
+                def literal(value: str) -> str:
+                    return "'" + value.replace("'", "''") + "'"
+
                 ps_script = (
+                    "$ErrorActionPreference = 'Stop'; "
                     "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
                     "ContentType = WindowsRuntime] | Out-Null; "
                     "$template = [Windows.UI.Notifications.ToastNotificationManager]"
                     "::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); "
-                    f'$template.GetElementsByTagName("text")[0].AppendChild($template.CreateTextNode("{title}")) | Out-Null; '
-                    f'$template.GetElementsByTagName("text")[1].AppendChild($template.CreateTextNode("{message}")) | Out-Null; '
+                    f'$template.GetElementsByTagName("text")[0].AppendChild($template.CreateTextNode({literal(title)})) | Out-Null; '
+                    f'$template.GetElementsByTagName("text")[1].AppendChild($template.CreateTextNode({literal(message)})) | Out-Null; '
                     "$toast = [Windows.UI.Notifications.ToastNotification]::new($template); "
                     "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Telecom Agent').Show($toast)"
                 )
-                subprocess.run(["powershell", "-Command", ps_script],
-                               capture_output=True, timeout=10)
+                subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+                               check=True, capture_output=True, timeout=10)
             else:
                 subprocess.run(["notify-send", title, message],
                                check=True, capture_output=True, timeout=5)
+            accepted = True
         except Exception as e:
             _log(t("notifications.reminder.system_failed", error=type(e).__name__))
 
@@ -241,11 +290,11 @@ def _send_notification(title: str, subtitle: str, body: str) -> None:
     try:
         cfg = _load_cfg()
         if not cfg.get("telegram_enabled", True):
-            return
+            return accepted
         token       = cfg.get("telegram_token", "")
         allowed_ids = [int(x) for x in cfg.get("telegram_allowed_ids", [])]
         if not token or not allowed_ids:
-            return
+            return accepted
         import urllib.request
         text = f"🔔 <b>{escape(title, quote=False)}</b>\n<i>{escape(subtitle, quote=False)}</i>"
         if body:
@@ -255,85 +304,100 @@ def _send_notification(title: str, subtitle: str, body: str) -> None:
             data = json.dumps({"chat_id": uid, "text": text, "parse_mode": "HTML"}).encode()
             req  = urllib.request.Request(url, data=data,
                                           headers={"Content-Type": "application/json"})
-            urllib.request.urlopen(req, timeout=10)
-        _log(t("notifications.telegram.sent", count=len(allowed_ids)))
+            try:
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    result = json.load(response)
+                if not isinstance(result, dict) or result.get("ok") is not True:
+                    _log(t("reminders.telegram_rejected"))
+                    continue
+                accepted = True
+                _log(t("reminders.telegram_accepted"))
+            except Exception as e:
+                _log(t("notifications.telegram.failed", error=type(e).__name__))
     except Exception as e:
         _log(t("notifications.telegram.failed", error=type(e).__name__))
+    return accepted
+
+
+def _request_notification(title: str, subtitle: str, body: str) -> bool:
+    try:
+        accepted = _send_notification(title, subtitle, body) is True
+    except Exception as error:
+        _log(t("reminders.request_failed", error=type(error).__name__))
+        return False
+    if not accepted:
+        _log(t("reminders.not_accepted"))
+    return accepted
 
 
 # ── 核心逻辑 ─────────────────────────────────────────────────────────────────
 
 def check_and_notify(test_mode: bool = False) -> None:
+    """Serialize checks, preserving legacy keys and all reminder list contents.
+
+    This prevents overlapping pollers from resending an accepted request. A crash
+    between provider acceptance and the atomic write is still indeterminate;
+    these providers do not offer a shared exactly-once transaction with our file.
+    """
+    try:
+        if test_mode:
+            _check_reminders(test_mode=True)
+            _check_deadline_guard(_load_state(), test_mode=True)
+            return
+        with reminder_check_lock(STATE_PATH) as acquired:
+            if not acquired:
+                _log(t("reminders.check_busy"))
+                return
+            _check_reminders()
+        if _load_cfg().get("ddl_deadline_guard_enabled", True) is False:
+            return
+        # Campus requests can take minutes. Keep their ownership separate so
+        # overlapping polls still service local reminders at their due time.
+        fetch_lock = STATE_PATH.with_name(STATE_PATH.name + ".ddl-fetch")
+        with reminder_check_lock(fetch_lock) as fetching:
+            if not fetching:
+                return
+            pending = _load_pending_ddls()
+            with reminder_check_lock(STATE_PATH) as acquired:
+                if not acquired:
+                    return
+                _check_reminders()
+                _check_deadline_guard(_load_state(), save_state=_save_state, pending=pending)
+    except (OSError, ValueError) as error:
+        _log(t("reminders.check_failed", error=type(error).__name__))
+
+
+def _check_reminders(test_mode: bool = False) -> None:
     lang = get_language()
-    now      = datetime.now(PARIS_TZ)
-    window   = timedelta(minutes=NOTIFY_WINDOW)
-    reminders = _load_reminders()
-    state     = _load_state()
-    changed_reminders = False
-    changed_state     = False
-
-    for r in list(reminders):
-        rid   = r["id"]
-        title = r["title"]
-        note  = r.get("note", "")
-        start_dt = _parse_dt(r.get("start", ""))
-        end_dt   = _parse_dt(r.get("end", ""))
-
-        # ── 自动清理过期条目 ──────────────────────────────────────────────
-        expire_anchor = end_dt or start_dt
-        if expire_anchor and expire_anchor < now - timedelta(hours=EXPIRE_CLEANUP_HOURS):
-            _log(t("notifications.reminder.expired_cleanup", lang=lang, id=rid, title=title))
-            reminders = [x for x in reminders if x["id"] != rid]
-            changed_reminders = True
-            # 清理状态
-            for key in [f"{rid}:start", f"{rid}:end"]:
-                state.pop(key, None)
-            changed_state = True
+    state = _load_state()
+    for reminder in _load_reminders():
+        if not isinstance(reminder, dict) or "id" not in reminder or "title" not in reminder:
             continue
-
-        # ── 检查 start 通知 ───────────────────────────────────────────────
-        if start_dt:
-            key = f"{rid}:start"
-            already_notified = key in state
-            in_window = start_dt - window <= now <= start_dt + timedelta(minutes=2)
-            if in_window and not already_notified:
-                mins_left = int((start_dt - now).total_seconds() / 60)
-                if mins_left >= 0:
-                    subtitle = t("notifications.reminder.starts_in", lang=lang, minutes=mins_left)
-                else:
-                    subtitle = t("notifications.reminder.just_started", lang=lang)
-                body = note if note else start_dt.strftime("%Y-%m-%d %H:%M")
-                prefix = t("notifications.reminder.test_prefix", lang=lang) if test_mode else ""
-                _log(t("notifications.reminder.start_triggered", lang=lang, prefix=prefix, id=rid, title=title, subtitle=subtitle))
-                if not test_mode:
-                    _send_notification("📅 " + t("notifications.reminder.title", lang=lang), subtitle, f"{title}\n{body}" if body else title)
-                state[key] = now.isoformat()
-                changed_state = True
-
-        # ── 检查 end 通知 ─────────────────────────────────────────────────
-        if end_dt:
-            key = f"{rid}:end"
-            already_notified = key in state
-            in_window = end_dt - window <= now <= end_dt + timedelta(minutes=2)
-            if in_window and not already_notified:
-                mins_left = int((end_dt - now).total_seconds() / 60)
-                if mins_left >= 0:
-                    subtitle = t("notifications.reminder.due_in", lang=lang, minutes=mins_left)
-                else:
-                    subtitle = t("notifications.reminder.just_due", lang=lang)
-                body = note if note else end_dt.strftime("%Y-%m-%d %H:%M")
-                prefix = t("notifications.reminder.test_prefix", lang=lang) if test_mode else ""
-                _log(t("notifications.reminder.end_triggered", lang=lang, prefix=prefix, id=rid, title=title, subtitle=subtitle))
-                if not test_mode:
-                    _send_notification("⏰ " + t("notifications.reminder.deadline_title", lang=lang), subtitle, f"{title}\n{body}" if body else title)
-                state[key] = now.isoformat()
-                changed_state = True
-
-    if changed_reminders:
-        _save_reminders(reminders)
-    changed_state = _check_deadline_guard(state, test_mode=test_mode) or changed_state
-    if changed_state:
-        _save_state(state)
+        for phase in ("start", "end"):
+            target = _parse_dt(reminder.get(phase, ""))
+            if target is None or notification_accepted(state, reminder["id"], phase, target):
+                continue
+            if timing_status(target, datetime.now(PARIS_TZ)) != "due":
+                continue
+            # Tools may cancel/edit while a previous transport request is running.
+            # Never write our snapshot back or resurrect a removed reminder.
+            if reminder not in _load_reminders():
+                continue
+            title = reminder["title"]
+            subtitle = t("notifications.reminder." + (
+                "just_started" if phase == "start" else "just_due"), lang=lang)
+            body = reminder.get("note") or target.strftime("%Y-%m-%d %H:%M")
+            prefix = t("notifications.reminder.test_prefix", lang=lang) if test_mode else ""
+            _log(t("notifications.reminder." + phase + "_triggered", lang=lang,
+                   prefix=prefix, id=reminder["id"], title=title, subtitle=subtitle))
+            if test_mode:
+                continue
+            heading = ("📅 " + t("notifications.reminder.title", lang=lang) if phase == "start"
+                       else "⏰ " + t("notifications.reminder.deadline_title", lang=lang))
+            if _request_notification(heading, subtitle, f"{title}\n{body}"):
+                key = notification_key(reminder["id"], phase, target)
+                state[key] = datetime.now(PARIS_TZ).isoformat()
+                _save_state(state)
 
 
 def print_list() -> None:
@@ -341,7 +405,11 @@ def print_list() -> None:
     lang = get_language()
     now       = datetime.now(PARIS_TZ)
     reminders = _load_reminders()
-    state     = _load_state()
+    try:
+        state = _load_state()
+    except (OSError, ValueError) as error:
+        _log(t("reminders.check_failed", error=type(error).__name__))
+        return
     if not reminders:
         print(t("notifications.reminder.empty", lang=lang))
         return
@@ -356,15 +424,23 @@ def print_list() -> None:
         end_dt   = _parse_dt(r.get("end", ""))
 
         anchor = end_dt or start_dt
-        if anchor and anchor < now:
+        phases = {"start": start_dt, "end": end_dt}
+        accepted = {phase: target is not None and notification_accepted(state, rid, phase, target)
+                    for phase, target in phases.items()}
+        missed = [t("notifications.reminder.column." + phase, lang=lang)
+                  for phase, target in phases.items()
+                  if target and timing_status(target, now) == "missed" and not accepted[phase]]
+        if missed:
+            status = t("reminders.missed_window", lang=lang) + " (" + ", ".join(missed) + ")"
+        elif anchor and anchor.timestamp() < now.timestamp():
             status = t("notifications.reminder.status.expired", lang=lang)
-        elif start_dt and start_dt - timedelta(minutes=NOTIFY_WINDOW) <= now:
+        elif start_dt and start_dt.timestamp() <= now.timestamp():
             status = t("notifications.reminder.status.active", lang=lang)
         else:
             status = t("notifications.reminder.status.pending", lang=lang)
 
-        s_notified = "✓" if f"{rid}:start" in state else " "
-        e_notified = "✓" if f"{rid}:end" in state else " "
+        s_notified = "✓" if accepted["start"] else " "
+        e_notified = "✓" if accepted["end"] else " "
 
         start_str = start_dt.strftime("%m-%d %H:%M") + s_notified if start_dt else "-"
         end_str   = end_dt.strftime("%m-%d %H:%M") + e_notified if end_dt else "-"
@@ -380,6 +456,6 @@ if __name__ == "__main__":
     elif "--test" in args:
         print(t("notifications.reminder.test_start", time=datetime.now(PARIS_TZ).strftime('%Y-%m-%d %H:%M')))
         check_and_notify(test_mode=True)
-        print(t("notifications.reminder.test_done"))
+        print(t("reminders.test_done"))
     else:
         check_and_notify(test_mode=False)

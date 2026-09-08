@@ -1,0 +1,10 @@
+{
+  "reminders.check_busy": "Another reminder check owns this runtime; skipping this poll.",
+  "reminders.check_failed": "Reminder check stopped; notification state is unavailable or could not be saved ({error}).",
+  "reminders.request_failed": "Notification request failed ({error}); no success recorded.",
+  "reminders.not_accepted": "No provider confirmed acceptance; retry is allowed only within the five-minute late window.",
+  "reminders.telegram_rejected": "Telegram did not accept the notification request.",
+  "reminders.telegram_accepted": "Telegram accepted the request; recipient delivery is not confirmed.",
+  "reminders.missed_window": "Missed polling window",
+  "reminders.test_done": "[TEST] Check complete; no notifications sent and reminder state unchanged."
+}
