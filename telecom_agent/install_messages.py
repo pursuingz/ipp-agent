@@ -15,22 +15,15 @@ def print_install_summary(python_executable: str, *, platform: str,
                else shlex.quote(python_executable))
     print()
     print(t("install.setup_incomplete" if setup_exit else "install.complete"))
-    print()
     if default_path is False:
         print(t("instances.launch_hint"))
-    else:
+    elif default_path is True and setup_exit == 0:
         print(t("install.windows_path" if platform == "windows" else "install.unix_path"))
-    print(t("install.direct"))
-    print(f"  {command} -m telecom_agent")
-    print(f"  {command} -m telecom_agent web")
-    if setup_exit != 0:
-        print(f"  {command} -m telecom_agent setup")
-    if default_path is not False:
-        print()
-        print(t("install.new_terminal"))
         print("  telecom-agent")
-        print("  telecom-agent setup")
-        print("  telecom-agent doctor")
+        return
+    print(t("install.direct"))
+    suffix = " setup" if setup_exit != 0 else ""
+    print(f"  {command} -m telecom_agent{suffix}")
 
 
 def main(argv: list[str] | None = None) -> None:

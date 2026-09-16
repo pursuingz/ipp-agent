@@ -148,14 +148,22 @@ conserve délibérément les données choisies.
 > un prérequis pour consulter les données du campus. Lors d'une première configuration
 > standard, le registre des établissements est initialisé automatiquement s'il manque (§3.2).
 
-Des vérifications passives et des confirmations par service suivent la configuration (§9.2).
-Une première installation sans ancienne instance masque l'inventaire complet des
-fonctions, pas les vérifications ni les confirmations. Lorsqu'il est affiché,
-le récapitulatif distingue le modèle, le campus, le navigateur, la messagerie et
-l'arrière-plan. **Terminer l'assistant ne signifie pas que toutes les
-fonctions sont prêtes.** Même lorsque les paramètres locaux du campus sont complets,
-il faut encore exécuter `telecom-agent login` : seul le résultat de cette connexion
-permet de confirmer l'accès réel.
+La sortie est concise pour les installations nouvelles ou réutilisées, y compris
+en mode non interactif. Toutes les vérifications passives restent exécutées ;
+saisissez `status` dans l'assistant interactif pour consulter les dépendances,
+les chemins et le catalogue complet. Les erreurs et les reprises d'anciennes
+tâches non résolues restent visibles. Le récapitulatif distingue les paramètres
+enregistrés/réutilisés des connexions vérifiées et affiche une seule fois les
+commandes pour les comptes et la messagerie ; `help` les rappelle.
+**Terminer l'assistant ne signifie pas que toutes les fonctions sont prêtes.**
+Après la configuration locale du campus, lancez `telecom-agent login` pour vérifier l'accès réel.
+
+Les modifications d'arrière-plan restent soumises à une confirmation individuelle
+(§9.2), avec non par défaut sur Entrée. Les rappels, la reprise des anciennes tâches
+et le démarrage Web à l'ouverture de session sont expliqués avant confirmation.
+Enregistrer les paramètres ne prouve ni l'activation ni la livraison d'une notification ;
+le mode écriture seule annonce uniquement les définitions/paramètres enregistrés.
+Les tâches ignorées restent inchangées ; conservez l'ancienne installation si la reprise est incomplète.
 
 ### 3.1 Fournisseur LLM : nécessaire pour l'assistant conversationnel
 

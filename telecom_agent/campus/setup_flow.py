@@ -157,7 +157,7 @@ class SchoolSetupFlow:
             self.conversation.exit_code = 1
             return False
 
-    def offer_additional(self) -> bool:
+    def offer_additional(self, *, show_later: bool = True) -> bool:
         try:
             while self._yes(t("onboarding.add_another")):
                 school_id = self._select(additional=True)
@@ -165,7 +165,8 @@ class SchoolSetupFlow:
                     break
                 if not self.edit(school_id):
                     return False
-            later_configuration(self.say)
+            if show_later:
+                later_configuration(self.say)
             return True
         except _Cancelled:
             return self.conversation.quit_setup()

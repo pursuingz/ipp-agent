@@ -1,8 +1,8 @@
 {
   "install.complete": "Installation complete.",
-  "install.setup_incomplete": "The application is installed. Setup did not finish; run telecom-agent setup to continue.",
+  "install.setup_incomplete": "The application is installed. Setup did not finish; continue with:",
   "install.windows_path": "If telecom-agent is not recognized, close and reopen PowerShell so the PATH update takes effect.",
   "install.unix_path": "Open a new terminal for the PATH update to take effect.",
-  "install.direct": "You can also start directly with:",
+  "install.direct": "Run this installation with:",
   "install.new_terminal": "Available commands in a new terminal:"
 }

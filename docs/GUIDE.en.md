@@ -142,12 +142,20 @@ old settings or credentials; takeover deliberately retains the chosen data.
 > A mailbox is not required for campus queries. Normal first-time setup
 > automatically initializes a missing school registry (§3.2).
 
-Passive feature checks and per-service confirmations follow configuration (§9.2).
-A clean first installation suppresses the full feature inventory, not the checks
-or confirmations. When shown, the summary separates model settings, campus configuration, browser, mailbox and
-background status. **Completing the wizard does not mean every feature is
-ready.** Once the local campus settings are complete, you still need to run
-`telecom-agent login`; the actual login result determines whether access works.
+Setup uses concise output for both new and reused installations, including
+noninteractive runs. All passive checks still run; healthy dependency details,
+runtime paths and the full feature catalog are available by entering `status`
+in interactive setup. Failures and unresolved old-task warnings remain visible.
+The final summary distinguishes saved/reused settings from verified connections
+and shows school/mailbox follow-up commands once; `help` repeats that guidance.
+**Completing the wizard does not mean every feature is ready.** Once local
+campus settings are complete, run `telecom-agent login` to verify actual access.
+
+Background changes still require individual opt-in confirmation (§9.2), with
+Enter defaulting to no. Reminder checks, old-task takeover and Web login autostart
+are explained before consent. Saving task settings does not prove activation or
+notification delivery; write-only mode reports saved definitions/settings only.
+Skipped tasks stay unchanged, and pending takeover means keeping the old installation.
 
 ### 3.1 LLM Backend (Required for the Chat Assistant)
 

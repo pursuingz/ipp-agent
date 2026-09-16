@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import importlib
 import shutil
 import subprocess
@@ -31,7 +32,7 @@ from telecom_agent.paths import (
     atomic_write_json,
     describe_runtime_paths,
 )
-from telecom_agent.terminal_ui import print_bullets, print_json, print_key_value, print_markdown_message, print_rule, print_status
+from telecom_agent.terminal_ui import print_bullets, print_json, print_key_value, print_rule, print_status
 
 
 def _print_header(title: str) -> None:
@@ -98,13 +99,18 @@ def _dependency_checks() -> tuple[list[dict[str, object]], list[str]]:
 
 def _check_playwright_chromium() -> dict[str, object]:
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.async_api import async_playwright
     except Exception as exc:
         return {"ok": False, "detail": t("setup.playwright.import_failed", error=exc), "path": None}
 
+    async def find_executable() -> Path:
+        # Await driver initialization before reading a local property and closing.
+        async with async_playwright() as playwright:
+            return Path(playwright.chromium.executable_path)
+
+    probe = find_executable()
     try:
-        with sync_playwright() as playwright:
-            executable = Path(playwright.chromium.executable_path)
+        executable = asyncio.run(probe)
         return {
             "ok": executable.exists(),
             "detail": str(executable),
@@ -112,6 +118,9 @@ def _check_playwright_chromium() -> dict[str, object]:
         }
     except Exception as exc:
         return {"ok": False, "detail": t("setup.playwright.check_failed", error=exc), "path": None}
+    finally:
+        # asyncio.run can reject the call before starting the coroutine.
+        probe.close()
 
 
 def _install_playwright_chromium() -> bool:
@@ -303,6 +312,51 @@ def _build_recommendations(status: dict, chromium_status: dict | None = None) ->
     return recommendations
 
 
+def _print_outcome_summary(status: dict, chromium_status: dict, *, say=print,
+                           outcomes: dict | None = None, instance: dict | None = None) -> None:
+    from telecom_agent.campus.accounts import campus_readiness, school_choices
+    from telecom_agent.setup_features import service_name
+
+    say(t("setup.finish.summary"))
+    pending = (outcomes or {}).get("pending", bool((instance or {}).get("pending_services")))
+    if pending:
+        say(t("instances.pending_tasks"))
+        if outcomes is not None:
+            outcomes["pending_warned"] = True
+    configured = (status.get("agent") or {}).get("configured")
+    model_state = "saved" if configured is True else "missing" if configured is False else "unknown"
+    say(t(f"setup.summary.model_{model_state}"))
+    schools = campus_readiness()["schools"]
+    if not schools:
+        say(t("onboarding.ready.no_school"))
+    campus_ready = bool(schools) and chromium_status["ok"]
+    for row in schools:
+        ready = row["supported"] and row["services_configured"] and row["credentials_configured"]
+        campus_ready = campus_ready and ready
+        say(t("onboarding.ready.school", school=row["id"]) + ": " +
+            t("onboarding.ready.local" if ready else "onboarding.ready.incomplete"))
+    for row in school_choices():
+        if not row["supported"] and (row["email_configured"] or row["account_configured"]):
+            say(t("onboarding.saved_pending", name=row["name"]))
+        if row["email_configured"]:
+            say(t("onboarding.ready.email", school=row["name"]) + ": " + t("onboarding.ready.email_saved"))
+    if campus_ready:
+        say(t("setup.summary.campus_login"))
+    if not chromium_status["ok"]:
+        _print_check(t("setup.playwright.browser"), False, str(chromium_status["detail"]))
+    groups: dict[str, list[str]] = {}
+    for name, key in (outcomes or {}).get("services", {}).items():
+        groups.setdefault(key, []).append(service_name(name))
+    if groups:
+        say(t("setup.summary.background", states="; ".join(
+            t("instances.service_done", name=", ".join(names), state=t(key))
+            for key, names in groups.items())))
+    elif (outcomes or {}).get("unchecked"):
+        say(t("setup.summary.background_unchecked"))
+    else:
+        say(t("setup.services.unchanged"))
+
+
 def _ready_for_daemons(status: dict) -> bool:
     import os
     has_runtime_inputs = any(
@@ -405,13 +459,11 @@ def _maybe_install_background_services(args: argparse.Namespace, status: dict) -
 
 def _run_automatic_setup(args: argparse.Namespace) -> int:
     print(t("setup.automatic.title"))
-    print(t("setup.automatic.intro"))
-    _print_runtime_summary()
-
-    _print_header(t("setup.dependency.title"))
+    print(t("setup.dependency.checking"))
     dependency_results, fatal_errors = _dependency_checks()
     for result in dependency_results:
-        _print_check(str(result["name"]), bool(result["ok"]), str(result["detail"]))
+        if not result["ok"]:
+            _print_check(str(result["name"]), False, str(result["detail"]))
     if fatal_errors:
         print("\n" + t("setup.dependency.blocked"))
         for item in fatal_errors:
@@ -419,29 +471,28 @@ def _run_automatic_setup(args: argparse.Namespace) -> int:
         print(t("setup.dependency.reinstall"))
         return 1
 
-    _print_header("Playwright Chromium")
     chromium_status = _check_playwright_chromium()
-    _print_check(t("setup.playwright.browser"), bool(chromium_status["ok"]), str(chromium_status["detail"]))
+    if not chromium_status["ok"]:
+        _print_check(t("setup.playwright.browser"), False, str(chromium_status["detail"]))
     if not chromium_status["ok"] and not args.skip_playwright_install:
         print(t("setup.playwright.installing"))
         if not _install_playwright_chromium():
             print(t("setup.playwright.install_failed"))
             return 1
         chromium_status = _check_playwright_chromium()
-        _print_check(t("setup.playwright.browser"), bool(chromium_status["ok"]), str(chromium_status["detail"]))
         if not chromium_status["ok"]:
+            _print_check(t("setup.playwright.browser"), False, str(chromium_status["detail"]))
             print(t("setup.playwright.still_missing"))
             return 1
 
-    _print_header(t("setup.llm.title"))
+    from telecom_agent.instances import runtime_instance
+    from telecom_agent.setup_features import configure_services, show_feature_checks
+    instance = runtime_instance()
+    if instance:
+        show_feature_checks(instance)
     agent_save = _apply_agent_config_updates(_cli_agent_updates(args))
     if agent_save:
         print(t("setup.llm.saved_cli", model=agent_save["model"], url=agent_save["base_url"]))
-    else:
-        agent_status = _agent_config_status()
-        _print_check(t("setup.llm.config"), bool(agent_status["configured"]), str(agent_status.get("model") or AGENT_CONFIG_PATH))
-
-    _print_header(t("setup.credentials.title"))
     status = _doctor_status()
     updates = _collect_credential_updates(args, status)
     save_result = _apply_credential_updates(updates)
@@ -449,33 +500,17 @@ def _run_automatic_setup(args: argparse.Namespace) -> int:
         print(t("setup.credentials.saved", fields=", ".join(save_result.get("saved", [])) or t("setup.credentials.nothing_new")))
     elif args.skip_credential_prompts and any(updates.values()):
         print(t("setup.credentials.applied_cli"))
-    else:
-        print(t("setup.credentials.unchanged"))
-
     _maybe_create_skeleton_config()
-
-    _print_header(t("setup.status.title"))
     status = _doctor_status()
-    _print_setup_status(status, chromium_status)
-    recommendations = _build_recommendations(status, chromium_status)
-    if recommendations:
-        print("\n" + t("setup.next"))
-        for item in recommendations:
-            print("  -", item)
+    outcomes: dict = {}
+    if instance:
+        automatic_args = argparse.Namespace(**{**vars(args), "assume_yes": True})
+        configure_services(instance, automatic_args, outcomes=outcomes)
     else:
-        print("\n" + t("setup.status.ready"))
-
-    _print_header(t("setup.services.title"))
-    installed = _maybe_install_background_services(args, status)
-    if not installed:
-        print(t("setup.services.unchanged"))
-
+        _maybe_install_background_services(args, status)
+        outcomes["unchecked"] = not args.skip_launchd
+    _print_outcome_summary(status, chromium_status, outcomes=outcomes, instance=instance)
     print("\n" + t("setup.automatic.finished"))
-    if status["agent"]["configured"]:
-        print(t("setup.finish.ready"))
-    else:
-        print(t("setup.finish.not_ready", path=AGENT_CONFIG_PATH))
-    print(t("setup.finish.rerun"))
     from telecom_agent.campus.setup_flow import later_configuration
 
     later_configuration()
@@ -508,13 +543,17 @@ class SetupConversation:
         self.args = args
         self.skipped_steps: set[str] = set()
         self.additional_schools_done = bool(getattr(args, "skip_credential_prompts", False))
+        self.service_outcomes: dict = {}
         self.exit_code = 1
 
     def say(self, message: str) -> None:
-        print_markdown_message(t("setup.role.assistant"), message, style="magenta")
+        print(message)
 
     def quit_setup(self) -> bool:
         self.exit_code = 0
+        if self.service_outcomes.get("pending") and not self.service_outcomes.get("pending_warned"):
+            self.say(t("instances.pending_tasks"))
+            self.service_outcomes["pending_warned"] = True
         self.say(t("setup.cancelled"))
         return False
 
@@ -528,8 +567,17 @@ class SetupConversation:
 
     def show_status(self, status: dict) -> None:
         self.say(t("setup.status.intro"))
+        _print_runtime_summary()
+        dependency_results, _ = _dependency_checks()
+        for result in dependency_results:
+            _print_check(str(result["name"]), bool(result["ok"]), str(result["detail"]))
         chromium_status = _check_playwright_chromium()
         _print_setup_status(status, chromium_status)
+        from telecom_agent.instances import runtime_instance
+        from telecom_agent.setup_features import show_feature_checks
+        instance = runtime_instance()
+        if instance:
+            show_feature_checks(instance, say=self.say, detailed=True)
         recommendations = _build_recommendations(status, chromium_status)
         if recommendations:
             print_bullets(recommendations, title=t("setup.next"))
@@ -538,6 +586,8 @@ class SetupConversation:
 
     def show_help(self, step: str) -> None:
         self.say(t("setup.help.controls"))
+        from telecom_agent.campus.setup_flow import later_configuration
+        later_configuration(self.say)
         if step == "agent":
             self.say(t("setup.help.llm"))
 
@@ -603,7 +653,7 @@ class SetupConversation:
         from telecom_agent.campus.setup_flow import SchoolSetupFlow
 
         self.additional_schools_done = True
-        return SchoolSetupFlow(self).offer_additional()
+        return SchoolSetupFlow(self).offer_additional(show_later=False)
 
     def handle_agent(self, status: dict) -> bool:
         _DEFAULT_BASE = "https://api.deepseek.com"
@@ -613,10 +663,8 @@ class SetupConversation:
         import re as _re
         _API_KEY_RE = _re.compile(r'^[A-Za-z0-9_\-]{16,}$')
 
-        self.say(t("setup.llm.intro"))
-        self.say(t("setup.llm.provider"))
-        self.say(t("setup.llm.choices"))
-        self.say(t("setup.llm.compatible"))
+        self.say(" ".join(t(key) for key in (
+            "setup.llm.intro", "setup.llm.provider", "setup.llm.choices", "setup.llm.compatible")))
         self.say(t("setup.llm.ask_key"))
         while True:
             raw = self.prompt()
@@ -698,7 +746,7 @@ class SetupConversation:
             self.say(t("setup.playwright.still_missing"))
             self.skipped_steps.add("playwright")
             return True
-        self.say(t("setup.playwright.ready", path=chromium_status["detail"]))
+        self.say(t("setup.playwright.available"))
         return True
 
     def _telecom_creds_complete(self) -> bool:
@@ -908,30 +956,12 @@ class SetupConversation:
         _maybe_create_skeleton_config()
         status = _doctor_status()
         chromium_status = _check_playwright_chromium()
-        self.say(t("setup.finish.summary"))
-        _print_setup_status(status, chromium_status)
+        _print_outcome_summary(status, chromium_status, say=self.say,
+                               outcomes=self.service_outcomes, instance=instance)
         later_configuration(self.say)
-        if sys.platform == "darwin" and _launchd_state(self.args)["all_present"]:
-            self.say(t("setup.services.ready"))
-
-        recommendations = _build_recommendations(status, chromium_status)
-        if recommendations:
-            print("\n" + t("setup.next"))
-            for item in recommendations:
-                print(f"- {item}")
-        else:
-            self.say(t("setup.finish.campus_ready"))
-
         if not status["agent"]["configured"]:
-            self.say(t("setup.finish.not_ready", path=AGENT_CONFIG_PATH))
-            self.say(t("setup.finish.recheck"))
             return 0
-
-        if recommendations:
-            self.say(t("setup.finish.ready"))
-
         self.say(t("setup.finish.offer"))
-        self.say(t("setup.finish.controls"))
         while True:
             raw = self.prompt()
             intent = self.handle_common(raw, "finish", status)
@@ -942,7 +972,6 @@ class SetupConversation:
                     self.quit_setup()
                     return 0
                 self.say(t("setup.finish.closed"))
-                self.say(t("setup.finish.recheck"))
                 return 0
             if intent in {"yes", "empty"}:
                 return self.launch_main_agent()
@@ -966,12 +995,12 @@ class SetupConversation:
         self.say(t("setup.conversation.greeting"))
         self.say(t("setup.conversation.intro"))
         self.say(t("setup.help.controls"))
-        _print_runtime_summary()
 
         self.say(t("setup.dependency.checking"))
         dependency_results, fatal_errors = _dependency_checks()
         for result in dependency_results:
-            _print_check(str(result["name"]), bool(result["ok"]), str(result["detail"]))
+            if not result["ok"]:
+                _print_check(str(result["name"]), False, str(result["detail"]))
         if fatal_errors:
             self.say(t("setup.dependency.blocked"))
             for item in fatal_errors:
@@ -980,12 +1009,14 @@ class SetupConversation:
             return 1
 
         chromium_status = _check_playwright_chromium()
-        _print_check(t("setup.playwright.browser"), bool(chromium_status["ok"]), str(chromium_status["detail"]))
+        if not chromium_status["ok"]:
+            _print_check(t("setup.playwright.browser"), False, str(chromium_status["detail"]))
 
         from telecom_agent.instances import runtime_instance
         instance = runtime_instance()
         if instance:
             from telecom_agent.setup_features import show_feature_checks
+            self.service_outcomes["pending"] = bool(instance.get("pending_services"))
             show_feature_checks(instance, say=self.say)
 
         initial_agent_save = _apply_agent_config_updates(_cli_agent_updates(self.args))
@@ -1010,7 +1041,8 @@ class SetupConversation:
 
         if instance:
             from telecom_agent.setup_features import configure_services
-            if not configure_services(instance, self.args, read=lambda message: input(message), say=self.say):
+            if not configure_services(instance, self.args, read=lambda message: input(message),
+                                      say=self.say, outcomes=self.service_outcomes):
                 self.quit_setup()
                 return self.exit_code
         return self.finish()

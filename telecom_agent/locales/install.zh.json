@@ -1,8 +1,8 @@
 {
   "install.complete": "安装完成。",
-  "install.setup_incomplete": "程序已安装，但配置尚未完成。请运行 telecom-agent setup 继续。",
+  "install.setup_incomplete": "程序已安装，但配置尚未完成。请运行：",
   "install.windows_path": "如果无法识别 telecom-agent，请关闭并重新打开 PowerShell，让 PATH 更新生效。",
   "install.unix_path": "请打开新终端，让 PATH 更新生效。",
-  "install.direct": "你也可以直接运行：",
+  "install.direct": "运行当前安装：",
   "install.new_terminal": "新终端中可用的命令："
 }

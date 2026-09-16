@@ -35,10 +35,10 @@ def _prerequisites(name: str) -> bool:
     return True
 
 
-def show_feature_checks(instance: dict, *, say=print) -> None:
+def show_feature_checks(instance: dict, *, say=print, detailed: bool = False) -> None:
     from telecom_agent.capabilities import capability_catalog, capability_status
     snapshot = capability_status()
-    if instance.get("first_install") and not instance.get("setup_completed"):
+    if not detailed:
         return
     catalog = capability_catalog()
     say(t("instances.current", name=instance["name"], data=instance["data_dir"], port=instance["web_port"]))
@@ -58,47 +58,102 @@ def show_feature_checks(instance: dict, *, say=print) -> None:
         say(t("instances.feature_row", name=fact["description"], state=detail))
 
 
-def configure_services(instance: dict, args, *, read=input, say=print) -> bool:
+def service_name(name: str) -> str:
+    return t(f"instances.service.{name}")
+
+
+def configure_services(instance: dict, args, *, read=input, say=print, outcomes: dict | None = None) -> bool:
     """Return False on cancellation. No implicit all-service installation."""
+    pending = list(instance.get("pending_services", []))
+    if outcomes is not None:
+        outcomes.update(services={}, pending=bool(pending))
+
+    def record(name, key):
+        if outcomes is not None:
+            outcomes["services"][name] = key
+
+    def warn_pending(*, force=False):
+        if pending and (outcomes is None or force):
+            say(t("instances.pending_tasks"))
+            if outcomes is not None:
+                outcomes["pending_warned"] = True
+
     if getattr(args, "skip_launchd", False):
+        warn_pending()
         return True
     if getattr(args, "assume_yes", False):
         say(t("instances.services_interactive"))
+        warn_pending()
         return True
     from telecom_agent.scheduler import available_service_names
     names = tuple(getattr(args, "services", None) or (*available_service_names(), "web"))
     snapshot = _status(service_names=names, instance=instance)
     if snapshot.get("complete") is not True:
-        say(t("instances.service_unknown", name=", ".join(names)))
+        say(t("instances.service_unknown", name=", ".join(map(service_name, names))))
         if not snapshot.get("services"):
+            for name in names:
+                record(name, "instances.status_unknown")
+            warn_pending()
             return True
     states = {row["name"]: row for row in snapshot.get("services", [])}
-    pending = list(instance.get("pending_services", []))
+    incomplete = []
+
+    def warn_incomplete():
+        if incomplete:
+            say(t("instances.service_done", name=", ".join(incomplete), state=t("instances.status_incomplete")))
+            incomplete.clear()
+
     for name in names:
+        label = service_name(name)
         state = states.get(name)
         if (not state or type(state.get("installed")) is not bool
                 or state.get("error_code") not in (None, "path_mismatch")):
-            say(t("instances.service_unknown", name=name))
+            say(t("instances.service_unknown", name=label))
+            record(name, "instances.status_unknown")
             continue
         sources = [row for row in pending if row.get("name") == name]
         if len(sources) > 1:
-            say(t("instances.service_unknown", name=name))
+            say(t("instances.service_unknown", name=label))
+            record(name, "instances.status_unknown")
             continue
         source = sources[0] if sources else None
-        if state.get("installed") or source:
-            say(t("instances.service_existing", name=name, task=(source or state).get("task_name", name),
-                  matches=state.get("path_matches")))
         if state.get("installed") and state.get("enabled") and state.get("path_matches") and not source:
-            say(t("instances.service_done", name=name, state=t("instances.status_ready")))
+            say(t("instances.service_done", name=label, state=t("instances.status_ready")))
+            record(name, "instances.status_ready")
             continue
         if not _prerequisites(name):
-            say(t("instances.service_done", name=name, state=t("instances.status_incomplete")))
+            if source or state.get("installed") or getattr(args, "services", None):
+                incomplete.append(label)
+                record(name, "instances.status_incomplete")
             continue
-        answer = read(t("instances.service_prompt", name=name)).strip().casefold()
+        if source:
+            say(t("instances.service_takeover"))
+        elif state.get("installed"):
+            ownership = ("instances.path_matches" if state.get("path_matches") is True else
+                         "instances.path_mismatch" if state.get("path_matches") is False else "instances.status_unknown")
+            say(t("instances.service_existing", name=label, state=t(ownership)))
+        if name == "remind-check":
+            if source:
+                say(t("instances.service_reminders_existing"))
+            else:
+                say(t("instances.service_reminders", seconds=getattr(args, "remind_interval", 60)))
+        elif name == "web":
+            say(t("instances.service_web"))
+        if getattr(args, "write_daemons_only", False):
+            say(t("instances.service_write_only"))
+        try:
+            answer = read(t("instances.service_prompt", name=label)).strip().casefold()
+        except (EOFError, KeyboardInterrupt):
+            warn_incomplete()
+            warn_pending(force=True)
+            raise
         if answer in {"quit", "exit", "退出", "quitter", "annuler"}:
+            warn_incomplete()
+            warn_pending(force=True)
             return False
         if answer not in {"y", "yes", "是", "确认", "o", "oui", "继续"}:
-            say(t("instances.service_skip", name=name))
+            say(t("instances.service_skip", name=label))
+            record(name, "instances.status_skipped")
             continue
         try:
             payload = _install(service_names=(name,), instance=instance,
@@ -110,13 +165,25 @@ def configure_services(instance: dict, args, *, read=input, say=print) -> bool:
                 replace_existing={name: source} if source else {})
             changed = next((row for row in payload.get("services", []) if row.get("name") == name), {})
             success = changed.get("success") is True
-            say(t("instances.service_done", name=name,
-                  state=t("instances.service_saved") if success else t("instances.status_incomplete")))
-            if success and source:
-                pending = [row for row in pending if row != source]
-                instance = _save_instance(instance, pending_services=pending, takeover_pending=bool(pending))
         except (OSError, RuntimeError, ValueError):
-            say(t("instances.service_unknown", name=name))
-    if pending:
-        say(t("instances.pending_tasks"))
+            say(t("instances.service_done", name=label, state=t("instances.service_change_unknown")))
+            record(name, "instances.service_change_unknown")
+            continue
+        result_key = ("instances.service_definitions" if getattr(args, "write_daemons_only", False)
+                      else "instances.service_saved") if success else "instances.service_change_unknown"
+        say(t("instances.service_done", name=label, state=t(result_key)))
+        record(name, result_key)
+        if success and source:
+            remaining = [row for row in pending if row != source]
+            try:
+                instance = _save_instance(instance, pending_services=remaining, takeover_pending=bool(remaining))
+            except (OSError, RuntimeError, ValueError):
+                say(t("instances.service_done", name=label, state=t("instances.service_record_failed")))
+                record(name, "instances.service_record_failed")
+            else:
+                pending = remaining
+                if outcomes is not None:
+                    outcomes["pending"] = bool(pending)
+    warn_incomplete()
+    warn_pending()
     return True
