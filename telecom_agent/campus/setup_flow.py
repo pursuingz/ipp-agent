@@ -3,8 +3,62 @@ from __future__ import annotations
 
 import re
 
-from telecom_agent.campus.accounts import account_settings, save_account, school_choices
+from telecom_agent.campus.accounts import (
+    LoginRepairChanged,
+    account_settings,
+    needs_school_login_repair,
+    repair_school_login,
+    save_account,
+    school_choices,
+    school_login_repair_snapshot,
+)
+from telecom_agent.campus.schools import School
 from telecom_agent.i18n import t
+
+
+def prepare_school_login(
+    school: School, *, interactive: bool, read=None, say=None,
+) -> School | None:
+    """Pass through current/custom schools; explicitly confirm known-old repairs.
+
+    ``read(prompt)`` defaults to input and ``say(message)`` to print. Returning
+    None means login for this school must stop, including cancelled input.
+    """
+    if not needs_school_login_repair(school):
+        return school
+    read = read or input
+    say = say or print
+    if not interactive:
+        say(t("onboarding.login_repair.interactive_required"))
+        return None
+    try:
+        snapshot = school_login_repair_snapshot(school)
+    except (EOFError, KeyboardInterrupt):
+        say(t("onboarding.login_repair.cancelled"))
+        return None
+    except LoginRepairChanged:
+        say(t("onboarding.login_repair.changed"))
+        return None
+    except Exception:
+        say(t("onboarding.login_repair.invalid"))
+        return None
+    try:
+        answer = read(t("onboarding.login_repair.prompt")).strip().casefold()
+        if answer not in {"y", "yes", "o", "oui", "\u662f"}:
+            say(t("onboarding.login_repair.cancelled"))
+            return None
+        repaired, backup = repair_school_login(school, snapshot)
+    except (EOFError, KeyboardInterrupt):
+        say(t("onboarding.login_repair.cancelled"))
+        return None
+    except LoginRepairChanged:
+        say(t("onboarding.login_repair.changed"))
+        return None
+    except Exception:
+        say(t("onboarding.login_repair.failed"))
+        return None
+    say(t("onboarding.login_repair.saved", backup=backup.name))
+    return repaired
 
 
 def later_configuration(say=print) -> None:

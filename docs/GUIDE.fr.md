@@ -314,15 +314,31 @@ telecom-agent login --school telecom-paris
 # Sans --school, la connexion s'effectue pour tous les établissements activés
 ```
 
-La commande utilise Playwright avec un navigateur sans interface graphique pour
-effectuer l'**authentification unique cerbère** : saisie de l'identifiant et du mot
-de passe → validation automatique de la page de consentement à la transmission
-des attributs SAML → récupération du **jeton Moodle WS** utilisé par `ddl` → passage
-par la **sélection du fournisseur d'identité Shibboleth (WAYF)** de SynapseS, avec
-sélection automatique de l'IdP de votre établissement → récupération des cookies
-de session SynapseS utilisés par `schedule` / `grades`. En cas de succès, la commande
-indique si le jeton est défini et affiche les domaines des cookies enregistrés.
-Les messages suivent la langue choisie.
+La commande utilise Playwright pour l'authentification unique de l'école et
+l'obtention d'un **jeton Moodle WS** pour `ddl`. Elle reconnaît la page actuelle
+de Télécom Paris et l'ancien formulaire Cerbère. L'origine HTTPS et la destination
+du formulaire sont vérifiées avant la saisie des identifiants ; une page d'une
+école inattendue interrompt la connexion. SynapseS conserve sa **sélection de
+fournisseur d'identité Shibboleth (WAYF)** distincte et peut demander une seconde
+connexion. Sa session est vérifiée par une requête au calendrier. L'obtention du
+jeton Moodle et la vérification SynapseS sont signalées séparément : le jeton
+seul ne confirme pas l'accès à l'emploi du temps ou aux notes.
+
+**Après une mise à jour :** lancez `telecom-agent login --show`. Si l'ancienne
+entrée Moodle fournie par le projet est détectée, la connexion demande votre
+accord avant de sauvegarder la configuration de l'instance choisie et de mettre
+à jour uniquement cette entrée. Un refus ou une annulation ne change rien et
+arrête la connexion pour cette école ; une exécution non interactive ne peut pas
+autoriser la correction. Les entrées personnalisées, les autres écoles, les mots
+de passe et la configuration SynapseS restent inchangés. `telecom-agent update`
+met à jour le code, sans remplacer les paramètres d'école enregistrés.
+
+**Examiner un échec :** `--show` affiche le navigateur. Vous pouvez y terminer
+une vérification supplémentaire ; le programme attend jusqu'à deux minutes le
+retour vers le service de l'école. Un échec Moodle ou l'absence de jeton ne
+remplace pas la session enregistrée. Ne partagez jamais les mots de passe, jetons
+ou liens SAML/AuthState complets dans les captures ou signalements. Les messages
+suivent la langue choisie.
 
 **Durée de validité des sessions** : le jeton Moodle et les cookies SynapseS peuvent
 expirer ou être révoqués selon les règles des services de l'établissement.
@@ -546,6 +562,17 @@ bloquent le remplacement. Si l'assistant signale des tâches encore à traiter,
 **gardez l'ancien dossier** jusqu'à résolution de leurs dépendances : une tâche ignorée
 peut encore l'utiliser. Les conditions de session, de connexion et d'alimentation
 peuvent empêcher l'exécution malgré la présence d'une définition.
+
+**Consoles noires récurrentes sous Windows :** les tâches de fond utilisent
+désormais le `pythonw.exe` de cette installation. Une mise à jour du code ne
+réécrit pas les actions des tâches existantes. Dans l'installation concernée,
+lancez `telecom-agent setup` et confirmez la réparation du lancement sans fenêtre
+proposée pour chaque service existant. Pour limiter la sélection aux rappels,
+utilisez `telecom-agent setup --services remind-check`. Les définitions sont
+sauvegardées ; les horaires et l'état activé/désactivé sont conservés. Un refus
+laisse la tâche inchangée. Si `pythonw.exe` manque, aucune tâche n'est modifiée et
+aucune console n'est utilisée en remplacement. Il n'est pas nécessaire de créer
+une nouvelle instance.
 
 > **Bilans programmés** : sélectionnez les services de bilan pour enregistrer les
 > tâches quotidiennes : morning à **08:00**, noon à **12:00** et evening à

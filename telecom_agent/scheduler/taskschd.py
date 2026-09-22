@@ -269,7 +269,7 @@ def _retry_target_owned(target, name, instance, snapshot):
     return bool(instance and target and snapshot["complete"]
                 and target.get("enabled") is False and target.get("running") is False
                 and _owned(target, name, instance, snapshot)
-                and target.get("program") == instance["python_executable"]
+                and discovery.windows_python_matches(target["program"], instance["python_executable"])
                 and target.get("data_dir") == instance["data_dir"]
                 and target.get("working_directory") == instance["project_root"]
                 and target.get("argv") == command_arguments(instance, _SERVICE_SPECS[name]["subcommand"]))
@@ -433,9 +433,10 @@ def install(
     selected = tuple(_SERVICE_SPECS if service_names is None else service_names)
     if any(name not in _SERVICE_SPECS for name in selected):
         raise ValueError("unknown_service")
-    py = str(instance["python_executable"] if instance else python_executable or sys.executable)
-    if instance is None:
-        py = str(Path(py).with_name("pythonw.exe"))
+    py = Path(instance["python_executable"] if instance else python_executable or sys.executable).with_name("pythonw.exe")
+    if selected and not py.is_file():
+        raise RuntimeError(t("instances.windowless_python_missing"))
+    py = str(py)
     data_dir = Path(instance["data_dir"]) if instance else DATA_DIR
     result = {"platform": "Windows (Task Scheduler)", "python_executable": py,
               "services": [], "complete": True, "errors": []}

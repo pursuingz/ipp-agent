@@ -227,11 +227,14 @@ def test_login_status_is_localized_without_exposing_tokens(token, state, monkeyp
     monkeypatch.setattr(auth, "login_school", lambda *_args, **_kwargs: {
         "ws_token": token, "cookies": {"moodle.example.test": []},
     })
-    assert cli._cmd_login(argparse.Namespace(school=None, show=False)) == 0
+    assert cli._cmd_login(argparse.Namespace(school=None, show=False)) == (0 if token else 1)
     out = capsys.readouterr().out
     assert "Connexion à telecom_paris" in out
-    assert f"ws_token={state}" in out
-    assert "domaines des cookies" in out and "moodle.example.test" in out
+    if token:
+        assert f"ws_token={state}" in out
+        assert "domaines des cookies" in out and "moodle.example.test" in out
+    else:
+        assert "ws_token=" not in out
     assert "do-not-print-this-token" not in out
     if not token:
         assert "avertissement" in out

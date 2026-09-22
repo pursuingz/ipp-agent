@@ -14,9 +14,13 @@ from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 
 from telecom_agent import paths
-from telecom_agent.campus.schools import env_key_prefix
+from telecom_agent.campus.schools import School, env_key_prefix, parse_school
 from telecom_agent.config import ConfigStore
 
+
+_TELECOM_MOODLE_URL = "https://moodle.ip-paris.fr"
+_TELECOM_MOODLE_IDP = "f607987e0e3724673e8a34118d96dae5"
+_LEGACY_TELECOM_MOODLE_IDP = "9db0de7988a4bf8cac68ddab968afc00"
 
 _DEFAULT_SCHOOLS = {
     "telecom-paris": {
@@ -24,8 +28,8 @@ _DEFAULT_SCHOOLS = {
         "priority": 1,
         "sso": "cerbere",
         "moodle": {
-            "base_url": "https://moodle.ip-paris.fr",
-            "saml_idp": "9db0de7988a4bf8cac68ddab968afc00",
+            "base_url": _TELECOM_MOODLE_URL,
+            "saml_idp": _TELECOM_MOODLE_IDP,
         },
         "synapses": {
             "base_url": "https://synapses.telecom-paris.fr",
@@ -88,13 +92,89 @@ def _config_snapshot() -> tuple[str | None, dict]:
 def validate_account_config() -> None:
     """Validate existing JSON and key ownership without loading any credentials."""
     _, raw = _config_snapshot()
-    registry = _registry(raw)
+    _validate_account_keys(_registry(raw))
+
+
+def _validate_account_keys(registry: dict) -> None:
     owners = {}
     for school_id in dict.fromkeys([*_DEFAULT_SCHOOLS, *registry]):
         for key in _account_keys(school_id, registry).values():
             if key in owners:
                 raise ValueError("Conflicting school account keys in the school registry.")
             owners[key] = school_id
+
+
+class LoginRepairChanged(ValueError):
+    """The selected school or confirmed configuration is no longer current."""
+
+
+def needs_school_login_repair(school: School) -> bool:
+    """Match only the enabled, supported, obsolete packaged Moodle entry."""
+    return (
+        school.id == "telecom-paris"
+        and school.enabled
+        and school.sso == "cerbere"
+        and school.moodle_base_url in (_TELECOM_MOODLE_URL, _TELECOM_MOODLE_URL + "/")
+        and school.moodle_saml_idp == _LEGACY_TELECOM_MOODLE_IDP
+    )
+
+
+def _login_repair_snapshot(school: School) -> tuple[str, dict]:
+    text, raw = _config_snapshot()
+    registry = raw.get("schools")
+    if text is None or not isinstance(registry, dict):
+        raise ValueError("Existing school registry is missing or invalid.")
+    _validate_account_keys(registry)
+    for entry in registry.values():
+        if not isinstance(entry, dict) or any(
+            entry.get(service) is not None and not isinstance(entry[service], dict)
+            for service in ("moodle", "synapses")
+        ):
+            raise ValueError("Existing school settings are not mappings.")
+    entry = registry.get(school.id)
+    if (not needs_school_login_repair(school) or entry is None
+            or entry.get("enabled") is not True
+            or parse_school(school.id, entry) != school):
+        raise LoginRepairChanged("School configuration changed; restart login.")
+    return text, raw
+
+
+def school_login_repair_snapshot(school: School) -> str:
+    """Validate before prompting; keep this opaque snapshot out of user output."""
+    with _WRITE_LOCK:
+        text, _ = _login_repair_snapshot(school)
+        return text
+
+
+def repair_school_login(school: School, snapshot: str) -> tuple[School, Path]:
+    """After explicit confirmation, back up and replace only the old Moodle IdP."""
+    with _WRITE_LOCK, ConfigStore()._rlock:
+        store = ConfigStore()
+        text, raw = _login_repair_snapshot(school)
+        if text != snapshot:
+            raise LoginRepairChanged("School configuration changed; restart login.")
+        # An exclusively created, durable backup keeps exact original formatting.
+        # Retain it even on failure; never overwrite an earlier recovery snapshot.
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", delete=False,
+            prefix=f"{paths.CONFIG_PATH.name}.moodle-login.", suffix=".bak",
+            dir=paths.CONFIG_PATH.parent,
+        ) as target:
+            backup = Path(target.name)
+            target.write(text)
+            target.flush()
+            os.fsync(target.fileno())
+        store.reload_if_changed()
+        current_text, _ = _login_repair_snapshot(school)
+        if current_text != text:
+            raise LoginRepairChanged("School configuration changed; restart login.")
+        # A same-mtime external edit must not let ConfigStore's cache lose data.
+        store._data = deepcopy(raw)
+        store._mtime = paths.CONFIG_PATH.stat().st_mtime
+        registry = deepcopy(raw["schools"])
+        registry[school.id]["moodle"]["saml_idp"] = _TELECOM_MOODLE_IDP
+        store.update({"schools": registry})
+        return parse_school(school.id, registry[school.id]), backup
 
 
 def _config() -> tuple[ConfigStore, dict]:

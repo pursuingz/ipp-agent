@@ -1,4 +1,11 @@
 {
+  "onboarding.login_repair.prompt": "The saved Telecom Paris Moodle login entry is obsolete. Back up the runtime configuration and update only this Moodle entry? SynapseS and other settings will be kept. Enter yes or no [no]: ",
+  "onboarding.login_repair.cancelled": "Login for Telecom Paris was cancelled. No further repair or login will be attempted.",
+  "onboarding.login_repair.interactive_required": "The Telecom Paris Moodle entry needs explicit repair confirmation. Login stopped. Run telecom-agent login in an interactive terminal to review the repair.",
+  "onboarding.login_repair.invalid": "The existing school configuration could not be validated safely. Login stopped without repair. Check the runtime configuration and school identifiers; do not share passwords or tokens.",
+  "onboarding.login_repair.changed": "The school configuration changed. Login stopped without overwriting it. Run telecom-agent login again to review the current settings.",
+  "onboarding.login_repair.failed": "Moodle entry repair could not finish. Login stopped. Check runtime directory access and any config.json.moodle-login.*.bak backup before retrying; do not share passwords or tokens.",
+  "onboarding.login_repair.saved": "The Telecom Paris Moodle entry was updated. Original configuration backup: {backup}, beside the runtime config.json. SynapseS settings were kept; login has not yet been verified.",
   "onboarding.config_invalid": "Existing configuration could not be read safely, or school identifiers conflict. Setup stopped without changing it. Check the file and school identifiers; do not include passwords in error reports.",
   "onboarding.later": "Later, configure school accounts with `{school_command}`, or configure only a mailbox with `{email_command}`.",
   "onboarding.state.saved": "saved",

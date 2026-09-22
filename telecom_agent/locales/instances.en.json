@@ -46,6 +46,8 @@
   "instances.setup_required": "This installation is not configured. Run telecom-agent setup to choose or create an instance.",
   "instances.feature_title": "Local feature checks (saved settings do not prove live connectivity):",
   "instances.feature_row": "{name}: {state}",
+  "instances.windowless_python_missing": "This installation is missing pythonw.exe. No background tasks were changed. Repair this installation's virtual environment and try again.",
+  "instances.service_windowless_repair": "This task uses a console window. Confirm to switch it to windowless startup, keeping its schedule and enabled state.",
   "instances.service_prompt": "Configure {name}? [y/N]: ",
   "instances.service_existing": "{name}: existing task; {state}.",
   "instances.service_skip": "Skipped {name}; no existing task was changed.",

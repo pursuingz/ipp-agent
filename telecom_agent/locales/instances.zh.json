@@ -46,6 +46,8 @@
   "instances.setup_required": "当前安装尚未配置，请运行 telecom-agent setup 选择或创建实例。",
   "instances.feature_title": "本地功能检查（设置已保存不代表连接已验证）：",
   "instances.feature_row": "{name}：{state}",
+  "instances.windowless_python_missing": "当前安装缺少 pythonw.exe，未修改后台任务。请修复此安装的虚拟环境后重试。",
+  "instances.service_windowless_repair": "此任务使用的启动方式会弹出命令行窗口。确认后将改为无窗口启动，保留原有执行时间和启用状态。",
   "instances.service_prompt": "配置{name}？[y/N]：",
   "instances.service_existing": "{name}：已有任务；{state}。",
   "instances.service_skip": "已跳过{name}；原任务保持不变。",

@@ -1,4 +1,11 @@
 {
+  "onboarding.login_repair.prompt": "已保存的 Télécom Paris Moodle 登录入口已过期。是否备份运行时配置，并仅更新此 Moodle 入口？SynapseS 和其他设置保持不变。输入“是”或“否”，默认否：",
+  "onboarding.login_repair.cancelled": "已取消 Télécom Paris 登录，不再尝试修复或登录。",
+  "onboarding.login_repair.interactive_required": "修复 Télécom Paris Moodle 入口需要明确确认，已停止登录。请在交互式终端运行 telecom-agent login，检查并确认修复。",
+  "onboarding.login_repair.invalid": "无法安全验证已有学校配置，已停止登录且未执行修复。请检查运行时配置及学校标识，不要分享密码或令牌。",
+  "onboarding.login_repair.changed": "学校配置已发生变化，已停止登录且未覆盖配置。请重新运行 telecom-agent login，检查当前设置。",
+  "onboarding.login_repair.failed": "Moodle 入口修复未能完成，已停止登录。重试前请检查运行时目录权限及其中的 config.json.moodle-login.*.bak 备份，不要分享密码或令牌。",
+  "onboarding.login_repair.saved": "已更新 Télécom Paris Moodle 入口。原配置已备份为运行时 config.json 旁的 {backup}。SynapseS 设置保持不变，尚未验证实际登录。",
   "onboarding.config_invalid": "已有配置无法安全读取，或学校标识存在冲突。已停止配置，原文件未修改。请检查配置文件与学校标识；反馈问题时不要提供密码。",
   "onboarding.later": "以后配置学校账号，请运行 `{school_command}`；只配置邮箱，请运行 `{email_command}`。",
   "onboarding.state.saved": "已保存",

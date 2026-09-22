@@ -337,6 +337,8 @@ def test_windows_native_checks_exit_code_and_treats_content_as_literal(runtime, 
     monkeypatch.setattr(sys, "platform", "win32")
     calls = []
 
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+
     def native(args, **kwargs):
         calls.append((args, kwargs))
         return SimpleNamespace(returncode=0)
@@ -345,6 +347,7 @@ def test_windows_native_checks_exit_code_and_treats_content_as_literal(runtime, 
     assert rc._send_notification("Literal '$HOME'", '$(Do-Not-Run) "quoted"', "Body") is True
     command, options = calls[0]
     assert options["check"] is True
+    assert options["creationflags"] & 0x08000000
     assert "-NonInteractive" in command
     assert "$ErrorActionPreference = 'Stop'" in command[-1]
     assert "CreateTextNode('Literal ''$HOME''')" in command[-1]

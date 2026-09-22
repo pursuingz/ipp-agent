@@ -46,6 +46,8 @@
   "instances.setup_required": "Cette installation n'est pas configurée. Lancez telecom-agent setup pour choisir ou créer une instance.",
   "instances.feature_title": "Vérifications locales (des paramètres enregistrés ne prouvent pas la connexion) :",
   "instances.feature_row": "{name} : {state}",
+  "instances.windowless_python_missing": "Le fichier pythonw.exe manque dans cette installation. Aucune tâche de fond n'a été modifiée. Réparez son environnement virtuel puis réessayez.",
+  "instances.service_windowless_repair": "Cette tâche ouvre une console. Confirmez pour passer au lancement sans fenêtre, en conservant ses horaires et son état d'activation.",
   "instances.service_prompt": "Configurer {name} ? [y/N] : ",
   "instances.service_existing": "{name} : tâche existante ; {state}.",
   "instances.service_skip": "Aucune modification pour {name} ; tâche existante conservée.",

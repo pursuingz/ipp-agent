@@ -14,6 +14,12 @@ NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 SID = "S-1-5-21-test-user"
 
 
+def fake_pythonw(executable):
+    path = Path(executable).with_name("pythonw.exe")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+
+
 def definition(program, arguments, *, cwd="", enabled=True, source=""):
     root = ET.Element("Task", xmlns=NS, version="1.2")
     info = ET.SubElement(root, "RegistrationInfo")
@@ -38,6 +44,7 @@ def definition(program, arguments, *, cwd="", enabled=True, source=""):
 
 @pytest.fixture
 def instance(tmp_path):
+    fake_pythonw(tmp_path / "Project A" / ".venv" / "python.exe")
     return {
         "id": "campus-a", "name": "Campus A",
         "project_root": str(tmp_path / "Project A"),
@@ -178,6 +185,7 @@ def test_quoted_legacy_task_can_be_discovered_and_taken_over(scheduler_os, tmp_p
     assert scheduler_os.tasks[old_task] == xml
     assert all("-Command" in command for command, _ in scheduler_os.calls)
     source = instance["pending_services"][0]
+    fake_pythonw(instance["python_executable"])
     installed = taskschd.install(service_names=("remind-check",), instance=instance,
         replace_existing={"remind-check": source}, preserve_schedule=True)
     service = installed["services"][0]
@@ -259,7 +267,7 @@ def test_new_instance_does_not_modify_legacy_or_other_instances(scheduler_os, in
     assert scheduler_os.tasks[r"\TelecomAgent-RemindCheck"] == old
     assert scheduler_os.tasks[r"\SJTUAgent-TelegramBot"] == old
     root = ET.fromstring(scheduler_os.tasks[task])
-    assert root.findtext(f"{{{NS}}}Actions/{{{NS}}}Exec/{{{NS}}}Command") == instance["python_executable"]
+    assert root.findtext(f"{{{NS}}}Actions/{{{NS}}}Exec/{{{NS}}}Command") == str(Path(instance["python_executable"]).with_name("pythonw.exe"))
     assert root.findtext(f"{{{NS}}}Actions/{{{NS}}}Exec/{{{NS}}}Arguments") == managed_arguments(instance)
     status = taskschd.status(service_names=("remind-check",), instance=instance)
     assert status["complete"] is True
@@ -464,7 +472,8 @@ def test_legacy_install_still_creates_fixed_name_without_managed_flags(scheduler
     from telecom_agent.scheduler import taskschd
     monkeypatch.setattr(taskschd, "resolve_instance", lambda value: value)
     monkeypatch.setattr(taskschd, "DATA_DIR", tmp_path)
-    result = taskschd.install(service_names=("remind-check",), load=False)
+    fake_pythonw(tmp_path / "python.exe")
+    result = taskschd.install(service_names=("remind-check",), python_executable=tmp_path / "python.exe", load=False)
     assert result["services"][0]["task_name"] == r"\TelecomAgent-RemindCheck"
     assert "--instance-home" not in scheduler_os.tasks[r"\TelecomAgent-RemindCheck"]
 
@@ -476,6 +485,7 @@ def test_same_instance_path_takeover_stops_previous_running_process(scheduler_os
     scheduler_os.running.add(name)
     moved = {**instance, "project_root": str(Path(instance["project_root"]).parent / "Moved"),
              "python_executable": str(Path(instance["project_root"]).parent / "Moved" / "python.exe")}
+    fake_pythonw(moved["python_executable"])
     result = taskschd.install(service_names=("telegram-bot",), instance=moved)
     assert result["services"][0]["success"] is True
     assert any("/End" in c for c, _ in scheduler_os.calls)
@@ -676,6 +686,7 @@ def test_same_id_interrupt_restores_original_runtime_state(scheduler_os, instanc
     task_name = first["services"][0]["task_name"]
     original = scheduler_os.tasks[task_name]
     moved = {**instance, "python_executable": str(Path(instance["project_root"]) / "Moved" / "python.exe")}
+    fake_pythonw(moved["python_executable"])
     run = scheduler_os.run
     fired = False
     def interrupted(command, **kwargs):

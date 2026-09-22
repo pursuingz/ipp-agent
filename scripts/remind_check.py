@@ -278,7 +278,8 @@ def _send_notification(title: str, subtitle: str, body: str) -> bool:
                     "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Telecom Agent').Show($toast)"
                 )
                 subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-                               check=True, capture_output=True, timeout=10)
+                               check=True, capture_output=True, timeout=10,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             else:
                 subprocess.run(["notify-send", title, message],
                                check=True, capture_output=True, timeout=5)

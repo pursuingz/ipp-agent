@@ -233,10 +233,20 @@ telecom-agent login --school telecom-paris
 # 不带 --school 则登录所有已启用学校
 ```
 
-它用 Playwright 无头浏览器走一遍 **cerbère 单点登录**：填账号密码 → 自动点过
-SAML 属性释放同意页 → 抓取 **Moodle WS token**（给 ddl 用）→ 再走 SynapseS 的
-**Shibboleth 身份选择（WAYF）**，自动选中你学校的 IdP → 抓取 SynapseS 会话
-cookie（给 schedule/grades 用）。成功时会打印 token 是否已设置以及保存的 cookie 域名；提示语言随你的选择变化。
+它使用 Playwright 完成学校单点登录，获取供 `ddl` 使用的 **Moodle WS token**。
+程序同时支持当前 Télécom Paris 登录页和旧 Cerbère 表单；填写凭据前会检查
+HTTPS 域名和表单提交地址，遇到非预期学校的登录页会停止。SynapseS 仍使用独立配置的
+**Shibboleth 身份选择（WAYF）**，可能需要再登录一次；程序通过课表请求验证其会话。
+Moodle 令牌获取和 SynapseS 验证会分别报告，不会因为取得 Moodle 令牌就宣称课表和成绩也可用。
+
+**已有安装更新后**：运行 `telecom-agent login --show`。如果检测到项目早期提供的旧 Moodle 入口，
+程序会先征求同意，再备份所选副本的配置并仅更新该入口。拒绝或取消不会改动配置，也不会
+继续登录该学校；非交互运行不会自动同意。自定义入口、其他学校、账号密码和 SynapseS 配置保持不变。
+`telecom-agent update` 只更新代码，不会自动替换已保存的学校设置。
+
+**查看登录问题**：`--show` 会显示浏览器，如出现额外验证，可在其中完成；程序最多等待两分钟返回学校服务。
+Moodle 登录失败或未获取令牌时，不会覆盖原有会话。截图或反馈时，不要提供密码、令牌或完整的 SAML/AuthState 链接。
+提示语言随你的选择变化。
 
 **会话时效**：Moodle token 和 SynapseS cookie 可能过期或被撤销，具体取决于学校服务。
 任何命令报"未认证 / 需要登录"时，请重新运行 `telecom-agent login`。
@@ -415,6 +425,13 @@ Windows 原生桌面通知**尚未完成手动验收**，任务成功退出不�
 Windows 接管会保留旧任务定义备份，不删除旧源码目录或用户数据。权限不足或归属未知时
 拒绝替换。仍提示有待处理旧任务时，**保留旧目录**，直到逐项处理完依赖；跳过的任务
 可能还在引用它。原生会话、登录和电源条件可能阻止运行，存在任务定义不等于一定执行。
+
+**Windows 定时弹出黑色窗口：** 后台任务现在使用此安装的 `pythonw.exe`。
+仅更新代码不会重写已有任务的启动方式。请在受影响的安装目录运行
+`telecom-agent setup`，看到现有服务的“无窗口启动”修复提示后确认。
+只检查提醒服务可运行 `telecom-agent setup --services remind-check`。
+修复前备份任务定义，保留原执行时间及启用/禁用状态；拒绝则不改任务。
+如果缺少 `pythonw.exe`，停止任务变更，不会退回有窗口的启动方式。无需创建新副本。
 
 > **定时日报**：选择对应日报服务后，注册每日任务——
 > morning **08:00** / noon **12:00** / evening **22:00**（evening 时间可用

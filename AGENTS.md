@@ -177,6 +177,15 @@ Runtime metadata and backups stay in the selected runtime directory or the user
 registry, never in source control. Tests use fresh ignored `.test_runtime_*/`
 directories and mock all OS scheduler changes and external delivery.
 
+**Windows background execution**: Task Scheduler actions use the selected
+installation's sibling `pythonw.exe`, never a console-Python fallback. Keep the
+instance's interactive Python binding unchanged. Discovery accepts only the
+same-directory `python.exe` / `pythonw.exe` pair as equivalent on Windows;
+different environments remain mismatches. Repair existing actions only after
+confirmation, retaining task backups, schedules and enabled state. Notification
+subprocesses must not create console windows, and terminal helpers must tolerate
+missing standard streams under pythonw. Tests must not modify real OS tasks.
+
 **Capability facts**: `capabilities.py` owns the packaged capability catalog and
 passive runtime-status projection. Shared prompts load a compact capability
 summary and tools provide detailed facts on demand. Configuration presence,
@@ -226,6 +235,15 @@ Playwright SSO flow (cerbère/WAYF) and persists a reusable session; `ddl` /
 `schedule` / `grades` then hit Moodle Web Services and SynapseS with that
 session and aggregate across every enabled school. Add a school by extending
 `schools.py` and supplying `SCHOOL_<ID>_USERNAME` / `_PASSWORD`.
+
+**Campus login safety**: Only submit school credentials to explicitly trusted
+HTTPS login origins, and check the form destination before filling it. Support
+the current Telecom Paris IdP and the legacy Cerbere form independently of
+translated labels. Never log passwords, tokens or SAML/AuthState query strings.
+An obsolete packaged Moodle entry may be repaired only after explicit user
+confirmation and a runtime-local backup; preserve custom entries and SynapseS
+settings. Failed login must not overwrite an existing usable session. Report
+Moodle token acquisition separately from SynapseS session verification.
 
 **Campus onboarding**: Packaged default schools and account persistence belong
 in `campus/accounts.py`; interactive school/mailbox editing belongs in

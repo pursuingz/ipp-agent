@@ -117,7 +117,9 @@ def configure_services(instance: dict, args, *, read=input, say=print, outcomes:
             record(name, "instances.status_unknown")
             continue
         source = sources[0] if sources else None
-        if state.get("installed") and state.get("enabled") and state.get("path_matches") and not source:
+        needs_windowless = state.get("installed") and state.get("windowless") is False
+        if (state.get("installed") and state.get("enabled") and state.get("path_matches")
+                and not source and not needs_windowless):
             say(t("instances.service_done", name=label, state=t("instances.status_ready")))
             record(name, "instances.status_ready")
             continue
@@ -132,6 +134,8 @@ def configure_services(instance: dict, args, *, read=input, say=print, outcomes:
             ownership = ("instances.path_matches" if state.get("path_matches") is True else
                          "instances.path_mismatch" if state.get("path_matches") is False else "instances.status_unknown")
             say(t("instances.service_existing", name=label, state=t(ownership)))
+        if needs_windowless:
+            say(t("instances.service_windowless_repair"))
         if name == "remind-check":
             if source:
                 say(t("instances.service_reminders_existing"))
@@ -161,7 +165,7 @@ def configure_services(instance: dict, args, *, read=input, say=print, outcomes:
                 remind_interval=getattr(args, "remind_interval", 60),
                 daily_report_time=getattr(args, "daily_report_time", (22, 0)),
                 load=not getattr(args, "write_daemons_only", False),
-                preserve_schedule=bool(source),
+                preserve_schedule=bool(source or state.get("installed")),
                 replace_existing={name: source} if source else {})
             changed = next((row for row in payload.get("services", []) if row.get("name") == name), {})
             success = changed.get("success") is True

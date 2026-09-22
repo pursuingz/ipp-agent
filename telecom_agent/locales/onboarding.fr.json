@@ -1,4 +1,11 @@
 {
+  "onboarding.login_repair.prompt": "L'entrée Moodle enregistrée pour Télécom Paris est obsolète. Sauvegarder la configuration locale et modifier uniquement cette entrée Moodle ? SynapseS et les autres paramètres seront conservés. Répondez oui ou non [non] : ",
+  "onboarding.login_repair.cancelled": "La connexion à Télécom Paris a été annulée. Aucune autre réparation ni connexion ne sera tentée.",
+  "onboarding.login_repair.interactive_required": "La réparation de l'entrée Moodle de Télécom Paris nécessite une confirmation explicite. Connexion interrompue. Lancez telecom-agent login dans un terminal interactif pour examiner la réparation.",
+  "onboarding.login_repair.invalid": "La configuration scolaire existante n'a pas pu être validée de manière sûre. Connexion interrompue sans réparation. Vérifiez la configuration locale et les identifiants d'établissement ; ne partagez aucun mot de passe ni jeton.",
+  "onboarding.login_repair.changed": "La configuration scolaire a changé. Connexion interrompue sans l'écraser. Relancez telecom-agent login pour examiner les paramètres actuels.",
+  "onboarding.login_repair.failed": "La réparation de l'entrée Moodle n'a pas pu aboutir. Connexion interrompue. Vérifiez l'accès au dossier de données et toute sauvegarde config.json.moodle-login.*.bak avant de réessayer ; ne partagez aucun mot de passe ni jeton.",
+  "onboarding.login_repair.saved": "L'entrée Moodle de Télécom Paris a été mise à jour. Sauvegarde de la configuration d'origine : {backup}, à côté du fichier config.json local. Les paramètres SynapseS ont été conservés ; la connexion n'a pas encore été vérifiée.",
   "onboarding.config_invalid": "La configuration existante est illisible ou des identifiants d'école sont en conflit. La configuration a été interrompue sans modification. Vérifiez le fichier et les identifiants ; ne joignez aucun mot de passe aux rapports d'erreur.",
   "onboarding.later": "Plus tard, configurez les comptes scolaires avec `{school_command}`, ou uniquement une messagerie avec `{email_command}`.",
   "onboarding.state.saved": "enregistré",

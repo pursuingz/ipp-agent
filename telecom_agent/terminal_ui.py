@@ -21,7 +21,7 @@ _CONSOLE = Console(highlight=False, soft_wrap=True) if Console is not None else 
 
 
 def _use_rich() -> bool:
-    return _CONSOLE is not None and sys.stdout.isatty()
+    return _CONSOLE is not None and sys.stdout is not None and sys.stdout.isatty()
 
 
 def print_rule(title: str) -> None:

@@ -293,13 +293,28 @@ telecom-agent login --school telecom-paris
 # Omit --school to log in to all enabled schools
 ```
 
-The command uses a headless Playwright browser to complete **cerbère single
-sign-on**: enter the username and password → automatically accept the SAML
-attribute-release consent page → retrieve a **Moodle WS token** (for `ddl`) →
-complete the SynapseS **Shibboleth identity-provider selection (WAYF)**,
-automatically selecting your school's IdP → capture the SynapseS session cookies
-(for `schedule` / `grades`). On success, it reports whether the token is set and
-lists the domains of the saved cookies. Messages follow your selected language.
+The command uses Playwright to complete the school's SSO login and obtain a
+**Moodle WS token** for `ddl`. It supports the current Télécom Paris login page
+and the legacy Cerbère form. Before entering credentials it checks the HTTPS
+origin and form destination; an unexpected school login stops the process.
+SynapseS uses its separately configured **Shibboleth identity-provider selection
+(WAYF)** and may require another login. Its session is checked with a calendar
+request. Moodle token acquisition and SynapseS verification are reported
+separately; a Moodle token alone does not confirm schedule or grades access.
+
+**After updating an existing installation:** run `telecom-agent login --show`.
+If the known obsolete packaged Moodle entry is detected, login asks permission
+to back up the selected instance's configuration and update only that entry.
+Declining or cancelling leaves it unchanged and stops login for that school;
+noninteractive runs cannot approve the repair. Custom entries, other schools,
+account passwords and the SynapseS configuration are not changed. Updating the
+code with `telecom-agent update` does not itself replace saved school settings.
+
+**Inspecting a failure:** `--show` displays the browser. Additional verification
+can be completed there while the program waits up to two minutes for the return
+to a school service. A failed Moodle login or missing token does not replace the
+saved session. Never post passwords, tokens or full SAML/AuthState links in
+screenshots or bug reports. Messages follow your selected language.
 
 **Session lifetime:** Moodle tokens and SynapseS cookies may expire or be revoked,
 depending on the school services. If any command reports that you are not
@@ -507,6 +522,15 @@ old source folder or user data. Permission failures or uncertain ownership block
 replacement. If setup warns of pending old tasks, **keep the old folder** until
 each dependency has been resolved; skipped tasks may still refer to it. Native
 session, login and power conditions can prevent execution even when a definition exists.
+
+**Repeated black console windows on Windows:** Background tasks now use this
+installation's `pythonw.exe`. Updating code alone does not rewrite existing task
+actions. In the affected installation, run `telecom-agent setup` and confirm the
+windowless-startup repair when offered for an existing service. To check only the
+reminder service, use `telecom-agent setup --services remind-check`. Existing task
+definitions are backed up; schedules and enabled/disabled states are preserved.
+Declining leaves the task unchanged. A missing `pythonw.exe` stops task changes;
+there is no fallback to a visible console. No new instance is needed.
 
 > **Scheduled daily reports:** Select the report services to register daily tasks:
 > morning at **08:00**, noon at **12:00**, and evening

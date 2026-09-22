@@ -290,6 +290,7 @@ def _cmd_chat(args: argparse.Namespace) -> int:
 
 def _cmd_login(args: argparse.Namespace) -> int:
     from telecom_agent.campus.auth import login_school, ManualLoginRequired
+    from telecom_agent.campus.setup_flow import prepare_school_login
 
     schools = _filter_enabled_schools(args)
     if schools is None:
@@ -299,12 +300,23 @@ def _cmd_login(args: argparse.Namespace) -> int:
     for s in schools:
         print(t("cli.login.start", school=s.id))
         try:
+            s = prepare_school_login(s, interactive=bool(sys.stdin and sys.stdin.isatty()))
+            if s is None:
+                rc = 1
+                continue
             res = login_school(s, headless=not getattr(args, "show", False))
             tok = res.get("ws_token") or ""
-            print(t("cli.login.success", state=t("cli.login.token_set" if tok else "cli.login.token_empty"),
-                    domains=', '.join(res.get('cookies', {})) or t("cli.login.no_domains")))
-            if not tok:
+            if tok:
+                print(t("cli.login.success", state=t("cli.login.token_set"),
+                        domains=', '.join(res.get('cookies', {})) or t("cli.login.no_domains")))
+            else:
                 print(t("cli.login.no_token"))
+                rc = 1
+            if res.get("synapses_authenticated") is True:
+                print(t("cli.login.synapses_verified"))
+            elif res.get("synapses_authenticated") is False:
+                print(t("cli.login.synapses_unverified"))
+                rc = 1
         except ManualLoginRequired as e:
             print(t("cli.login.manual", details=str(e)))
             rc = 1

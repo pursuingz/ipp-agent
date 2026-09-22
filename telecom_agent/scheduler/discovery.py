@@ -188,12 +188,22 @@ def route_fields(program: str, argv: list[str], cwd: str | None = None) -> dict:
     return fields
 
 
-def path_matches(service: dict, instance: dict | None) -> bool | None:
+def windows_python_matches(program: str, expected: str) -> bool:
+    actual = ntpath.normcase(ntpath.normpath(program))
+    target = ntpath.normcase(ntpath.normpath(expected))
+    return actual == target or (
+        ntpath.dirname(actual) == ntpath.dirname(target)
+        and {ntpath.basename(actual), ntpath.basename(target)} == {"python.exe", "pythonw.exe"}
+    )
+
+
+def path_matches(service: dict, instance: dict | None, *, windows: bool = False) -> bool | None:
     if instance is None or not service.get("program") or service.get("arguments") is None:
         return None
     return bool(
         service.get("recognized_command")
-        and path_key(service["program"]) == path_key(instance["python_executable"])
+        and (windows_python_matches(service["program"], instance["python_executable"]) if windows else
+             path_key(service["program"]) == path_key(instance["python_executable"]))
         and path_key(service.get("data_dir")) == path_key(instance["data_dir"])
         and service.get("instance_id") == instance["id"]
         and path_key(service.get("project_root")) == path_key(instance["project_root"])
@@ -260,7 +270,9 @@ def parse_task(task_name: str, xml: str, instance: dict | None = None) -> dict:
                         ("wake_to_run", "WakeToRun"),
                     )})
         item.update(route_fields(program, argv, item["working_directory"]))
-        item["path_matches"] = path_matches(item, instance)
+        basename = ntpath.basename(program).casefold()
+        item["windowless"] = basename == "pythonw.exe" if basename in ("python.exe", "pythonw.exe") else None
+        item["path_matches"] = path_matches(item, instance, windows=True)
         if item["path_matches"] is False:
             item["error_code"] = "path_mismatch"
     except (ET.ParseError, ValueError, TypeError):

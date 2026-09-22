@@ -75,6 +75,19 @@ def test_known_path_mismatch_can_be_repaired(context, monkeypatch):
     assert context[2][0]["service_names"] == ("remind-check",)
 
 
+@pytest.mark.parametrize("answer, expected", [("y", 1), ("n", 0), ("", 0)])
+def test_console_task_repair_requires_confirmation_and_preserves_timing(context, monkeypatch, answer, expected):
+    monkeypatch.setattr(features, "_status", lambda **kw: {"services": [
+        {"name": "remind-check", "installed": True, "enabled": True,
+         "path_matches": True, "windowless": False, "error_code": None},
+        {"name": "web", "installed": False}], "complete": True})
+    assert run(context, [answer, "n"])
+    assert len(context[2]) == expected
+    if expected:
+        assert context[2][0]["service_names"] == ("remind-check",)
+        assert context[2][0]["preserve_schedule"] is True
+
+
 def test_partial_takeover_is_saved_before_next_prompt(context, monkeypatch):
     item, _, calls = context
     old = {"name": "remind-check", "task_name": "old", "installed": True}
